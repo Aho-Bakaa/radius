@@ -18,7 +18,9 @@ const { buildConcurrency, mapLimited } = require('./lib/build-concurrency.cjs')
 // invalidate their caches on next run.
 // 5: inputs are fingerprinted by content, not mtime, so a fresh checkout or a
 // restored CI cache with the same sources keeps its pages.
-const STAMP_VERSION = 5
+// 6: the inputs cover every workspace package, the Vite config helpers, the
+// tsconfigs and this script, because CI now reuses pages across commits.
+const STAMP_VERSION = 6
 const STAMP_FILENAME = '.radius-stamp.json'
 
 const appRoot = path.join(__dirname, '..')
@@ -75,20 +77,29 @@ const SHARED_INPUT_DIRS = [
   // incorrectly treated as fresh after those dependencies change.
   'src/renderer',
   'src/shared',
-  '../packages/chat-core/src',
-  '../packages/chat-ui/src',
-  '../packages/contracts/src',
-  '../packages/ghostty-terminal',
+  // Pages resolve workspace packages from source, through the aliases in
+  // build/radius-vite-aliases.ts or each package's `exports`. Fingerprint all
+  // of them so a new alias or import cannot leave a package out.
+  '../packages',
+  // Helpers imported by internal-pages.vite.config.ts.
+  'build',
 ]
 
 const SHARED_INPUT_FILES = [
   'internal-pages.vite.config.ts',
   'package.json',
+  'scripts/build-internal-pages.cjs',
   'src/shared/radius-core-surfaces/surfaces.json',
+  'tsconfig.json',
+  'tsconfig.node.json',
+  'tsconfig.web.json',
   '../pnpm-lock.yaml',
+  '../tsconfig.base.json',
+  '../tsconfig.json',
 ]
 
-const EXCLUDED_DIR_NAMES = new Set(['node_modules', 'out', 'build', '.git'])
+// Generated or installed output. Its sources are fingerprinted instead.
+const EXCLUDED_DIR_NAMES = new Set(['node_modules', 'out', 'build', 'dist', '.turbo', '.git'])
 
 // --- helpers ---
 
