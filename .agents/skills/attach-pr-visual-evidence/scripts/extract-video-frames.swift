@@ -43,6 +43,20 @@ func extractFrames() async throws {
     }
   }
 
+  // Names keep two decimals, so two close timestamps would share a file and
+  // the later frame would silently replace the earlier one.
+  let frameName = { (seconds: Double) in String(format: "frame-%06.2f.png", seconds) }
+  var requestedNames: [String: String] = [:]
+  for (value, seconds) in timestamps {
+    let name = frameName(seconds)
+    if let earlier = requestedNames[name] {
+      throw ExtractionError(
+        "timestamps \(earlier)s and \(value)s both map to \(name); request times at least 0.01s apart",
+        exitCode: 2)
+    }
+    requestedNames[name] = value
+  }
+
   try FileManager.default.createDirectory(at: outputURL, withIntermediateDirectories: true)
   let generator = AVAssetImageGenerator(asset: asset)
   generator.appliesPreferredTrackTransform = true
@@ -57,7 +71,7 @@ func extractFrames() async throws {
       guard let data = bitmap.representation(using: .png, properties: [:]) else {
         throw ExtractionError("could not encode PNG")
       }
-      let name = String(format: "frame-%06.2f.png", seconds)
+      let name = frameName(seconds)
       let destination = outputURL.appendingPathComponent(name)
       try data.write(to: destination)
       print(destination.path)

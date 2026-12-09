@@ -13,7 +13,47 @@ import unittest
 
 
 SCRIPT = pathlib.Path(__file__).with_name("extract-video-frames.swift")
-FIXTURE = SCRIPT.parent.parent / "tests/fixtures/two-seconds.mov"
+FIXTURE = None  # generated in setUpClass; no binary fixture is committed
+
+# Writes a synthetic 32x32 blue H.264 movie: 60 frames at 30 fps, exactly two
+# seconds, no audio and no screen content.
+MAKE_FIXTURE = r"""
+import AVFoundation
+import CoreVideo
+
+let url = URL(fileURLWithPath: CommandLine.arguments[1])
+let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+  AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 32, AVVideoHeightKey: 32,
+])
+let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+  assetWriterInput: input,
+  sourcePixelBufferAttributes: [
+    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+    kCVPixelBufferWidthKey as String: 32, kCVPixelBufferHeightKey as String: 32,
+  ])
+writer.add(input)
+guard writer.startWriting() else { fatalError("\(String(describing: writer.error))") }
+writer.startSession(atSourceTime: .zero)
+for frame in 0..<60 {
+  while !input.isReadyForMoreMediaData { usleep(1000) }
+  var buffer: CVPixelBuffer?
+  CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, nil, &buffer)
+  CVPixelBufferLockBaseAddress(buffer!, [])
+  let base = CVPixelBufferGetBaseAddress(buffer!)!.assumingMemoryBound(to: UInt8.self)
+  let rowBytes = CVPixelBufferGetBytesPerRow(buffer!)
+  for y in 0..<32 { for x in 0..<32 {
+    let p = base + y * rowBytes + x * 4
+    p[0] = 255; p[1] = 0; p[2] = 0; p[3] = 255
+  } }
+  CVPixelBufferUnlockBaseAddress(buffer!, [])
+  adaptor.append(buffer!, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 30))
+}
+input.markAsFinished()
+writer.endSession(atSourceTime: CMTime(value: 60, timescale: 30))
+await writer.finishWriting()
+guard writer.status == .completed else { fatalError("\(String(describing: writer.error))") }
+"""
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires macOS AVFoundation")
@@ -27,6 +67,15 @@ class ExtractVideoFramesTests(unittest.TestCase):
             ["xcrun", "swiftc", str(SCRIPT), "-o", str(cls.executable)],
             check=True, capture_output=True, text=True, timeout=120,
         )
+        global FIXTURE
+        build = pathlib.Path(cls.build.name)
+        (build / "main.swift").write_text(MAKE_FIXTURE)
+        subprocess.run(
+            ["xcrun", "swiftc", str(build / "main.swift"), "-o", str(build / "make-fixture")],
+            check=True, capture_output=True, text=True, timeout=120,
+        )
+        FIXTURE = build / "two-seconds.mov"
+        subprocess.run([str(build / "make-fixture"), str(FIXTURE)], check=True, timeout=60)
 
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory(prefix="frame-extractor-test-")
@@ -34,7 +83,8 @@ class ExtractVideoFramesTests(unittest.TestCase):
         self.directory = pathlib.Path(self.scratch.name)
         self.output = self.directory / "frames"
 
-    def invoke(self, *times, source=FIXTURE):
+    def invoke(self, *times, source=None):
+        source = source or FIXTURE
         return subprocess.run(
             [str(self.executable), str(source), str(self.output), *times],
             capture_output=True, text=True, timeout=30,
@@ -67,6 +117,10 @@ class ExtractVideoFramesTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assert_error(self.invoke("1.5", value), 2, "outside video duration")
                 self.assertFalse(self.output.exists())
+
+    def test_rejects_timestamps_that_would_share_a_filename(self):
+        self.assert_error(self.invoke("1.001", "1.004"), 2, "both map to frame-001.00.png")
+        self.assertFalse(self.output.exists())
 
     def test_timestamp_just_before_the_end_remains_valid(self):
         result = self.invoke("1.9999")
@@ -120,16 +174,17 @@ class ExtractVideoFramesTests(unittest.TestCase):
         )
         self.assert_error(result, 2, "usage:")
 
-    def make_capture(self, valid=True):
+    def make_capture(self, valid=True, segments=1, written=None):
         capture = self.directory / "capture.noindex"
         (capture / "video").mkdir(parents=True)
-        shutil.copyfile(FIXTURE, capture / "video/segment-000.mov")
+        for index in range(segments if written is None else written):
+            shutil.copyfile(FIXTURE, capture / f"video/segment-{index:03d}.mov")
         (capture / "manifest.json").write_text(json.dumps({
             "valid": valid,
             "failureReasons": [],
             "deliveredFrameCount": 60,
             "visuallyUniqueFrameCount": 1,
-            "segments": [{"frameCount": 60}],
+            "segments": [{"frameCount": 60}] * segments,
         }))
         return capture
 
@@ -151,6 +206,16 @@ class ExtractVideoFramesTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("duration_seconds=2.0", result.stdout)
         self.assertIn("resolution=32x32", result.stdout)
+
+    def test_capture_validator_checks_every_segment(self):
+        result = self.validate_capture(self.make_capture(segments=2))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("PASS video="), 2)
+
+    def test_capture_validator_rejects_a_missing_later_segment(self):
+        result = self.validate_capture(self.make_capture(segments=2, written=1))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("segment-001.mov", result.stderr)
 
     def test_capture_validator_rejects_invalid_movie(self):
         capture = self.make_capture()

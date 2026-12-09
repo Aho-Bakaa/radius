@@ -1,4 +1,4 @@
 interface:
   display_name: "Radius Agent Harnesses"
   short_description: "Radius full-agent harness architecture"
-  default_prompt: "Use $radius-agent-harnesses to implement or review a Radius agent harness that uses Pi for auth/config and an app-server for the agent loop."
+  default_prompt: "Use $radius-agent-harnesses to implement or review a Radius agent harness where Radius is only the host and the harness owns its own auth, config and agent loop (app-server driven)."

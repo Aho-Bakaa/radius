@@ -98,7 +98,7 @@ successful review. A capture that ended early must be recaptured before reviewin
 transitions that are missing from the movie.
 
 Run `python3 scripts/test-extract-video-frames.py` on macOS to exercise the
-extractor and capture validator with a generated video fixture. The tests require Xcode command-line
+extractor and capture validator with a video fixture the test generates. The tests require Xcode command-line
 tools and do not record the desktop.
 
 Keep failed takes, but use a clearly named `final-capture` only after it passes review.

@@ -325,6 +325,62 @@ final class VirtualDisplayLease {
   deinit { close() }
 }
 
+/// Lets SIGTERM, SIGINT and SIGHUP stop the owned child and release the
+/// display. Without this a caller that times out and terminates the runner
+/// leaves the child (for example a whole app) running with no display lease.
+final class TerminationCoordinator: @unchecked Sendable {
+  static let shared = TerminationCoordinator()
+  private let lock = NSLock()
+  private var child: Process?
+  private var lease: VirtualDisplayLease?
+  private var receivedSignal: Int32 = 0
+  private var sources: [DispatchSourceSignal] = []
+
+  func install() {
+    for number in [SIGTERM, SIGINT, SIGHUP] {
+      // A handler (not SIG_IGN) disables the default action without the child
+      // inheriting an ignored signal across exec.
+      signal(number) { _ in }
+      let source = DispatchSource.makeSignalSource(signal: number, queue: .global(qos: .userInitiated))
+      source.setEventHandler { [self] in handle(number) }
+      source.resume()
+      sources.append(source)
+    }
+  }
+
+  func setLease(_ lease: VirtualDisplayLease) {
+    lock.lock(); self.lease = lease; lock.unlock()
+  }
+
+  /// Registers the running child. Returns the pending signal, if one arrived
+  /// while the child was starting.
+  func setChild(_ child: Process) -> Int32 {
+    lock.lock(); defer { lock.unlock() }
+    self.child = child
+    return receivedSignal
+  }
+
+  var exitStatusOverride: Int32? {
+    lock.lock(); defer { lock.unlock() }
+    return receivedSignal == 0 ? nil : 128 + receivedSignal
+  }
+
+  private func handle(_ number: Int32) {
+    lock.lock()
+    receivedSignal = number
+    let child = self.child
+    let lease = self.lease
+    lock.unlock()
+    if let child {
+      // The main flow is waiting on the child; it closes the lease after it exits.
+      if child.isRunning { child.terminate() }
+      return
+    }
+    lease?.close()
+    exit(128 + number)
+  }
+}
+
 func sleepMilliseconds(_ milliseconds: Double) async throws {
   guard milliseconds > 0 else { return }
   try await Task.sleep(nanoseconds: UInt64(milliseconds * 1_000_000))
@@ -563,6 +619,7 @@ struct VirtualDisplayRun {
     }
     var exitStatus: Int32 = 1
     var lease: VirtualDisplayLease?
+    TerminationCoordinator.shared.install()
     do {
       let options = try parseOptions()
       let existingManagedDisplays = managedVirtualDisplayIDs()
@@ -574,6 +631,7 @@ struct VirtualDisplayRun {
       }
       let activeLease = try VirtualDisplayLease(options: options)
       lease = activeLease
+      TerminationCoordinator.shared.setLease(activeLease)
       _ = try await waitForScreen(displayID: activeLease.displayID, timeoutSeconds: 5)
       try positionVirtualDisplay(activeLease.displayID)
       try await sleepMilliseconds(300)
@@ -626,6 +684,7 @@ struct VirtualDisplayRun {
       child.standardOutput = FileHandle.standardOutput
       child.standardError = FileHandle.standardError
       try child.run()
+      if TerminationCoordinator.shared.setChild(child) != 0 { child.terminate() }
 
       if let bundleID = options.bundleID {
         do {
@@ -652,6 +711,6 @@ struct VirtualDisplayRun {
       lease.close()
       await waitForDisplayRemoval(displayID: displayID, timeoutSeconds: 5)
     }
-    exit(exitStatus)
+    exit(TerminationCoordinator.shared.exitStatusOverride ?? exitStatus)
   }
 }

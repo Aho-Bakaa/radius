@@ -8,12 +8,10 @@ fi
 
 capture_dir=${1:A}
 manifest="$capture_dir/manifest.json"
-video="$capture_dir/video/segment-000.mov"
 
 [[ -s "$manifest" ]] || { print -u2 "missing manifest: $manifest"; exit 1; }
-[[ -s "$video" ]] || { print -u2 "missing video: $video"; exit 1; }
 
-/usr/bin/python3 - "$manifest" <<'PY'
+segment_count=$(/usr/bin/python3 - "$manifest" <<'PY'
 import json
 import pathlib
 import sys
@@ -29,19 +27,25 @@ checks = {
     "delivered frames": int(manifest.get("deliveredFrameCount") or 0) > 0,
     "unique frames": int(manifest.get("visuallyUniqueFrameCount") or 0) > 0,
     "one or more segments": bool(segments),
-    "segment frame count": bool(segments) and int(segments[0].get("frameCount") or 0) > 0,
+    "every segment has frames": bool(segments)
+    and all(int(segment.get("frameCount") or 0) > 0 for segment in segments),
 }
 for name, passed in checks.items():
     print(f"{'PASS' if passed else 'FAIL'} {name}")
 if not all(checks.values()):
     raise SystemExit(1)
+print(f"SEGMENTS {len(segments)}")
 PY
+) || { print -r -- "$segment_count"; exit 1; }
+print -r -- "${segment_count%$'\n'SEGMENTS *}"
+segment_count=${segment_count##*SEGMENTS }
 
-metadata=$(/usr/bin/xcrun swift "${0:A:h}/inspect-video.swift" "$video")
-size=$(stat -f %z "$video")
-
-(( size > 0 )) || { print -u2 'empty video'; exit 1; }
-
-print "PASS video=$video"
-print -r -- "$metadata"
-print "size_bytes=$size"
+# Every segment the manifest lists must exist and decode, not only the first.
+for (( index = 0; index < segment_count; index++ )); do
+  video="$capture_dir/video/segment-$(printf '%03d' $index).mov"
+  [[ -s "$video" ]] || { print -u2 "missing video: $video"; exit 1; }
+  metadata=$(/usr/bin/xcrun swift "${0:A:h}/inspect-video.swift" "$video")
+  print "PASS video=$video"
+  print -r -- "$metadata"
+  print "size_bytes=$(stat -f %z "$video")"
+done

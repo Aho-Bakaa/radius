@@ -78,6 +78,13 @@ if (cmd === 'eval') {
     awaitPromise: true,
     returnByValue: true,
   })
+  if (result.exceptionDetails) {
+    // A throwing page expression is reported here, not as a protocol error.
+    const details = result.exceptionDetails
+    console.error('error: page expression threw:', details.exception?.description ?? details.text)
+    ws.close()
+    process.exit(1)
+  }
   console.log(JSON.stringify(result, null, 1).slice(0, 8000))
 } else if (cmd === 'screenshot') {
   const shot = await send('Page.captureScreenshot', { format: 'png' })
