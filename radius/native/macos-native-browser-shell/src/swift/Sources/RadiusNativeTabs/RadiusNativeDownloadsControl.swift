@@ -528,7 +528,10 @@ final class RadiusNativeDownloadsControlView: NSView {
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
     let foreground = dark ? NSColor.white : NSColor.black
-    button.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    let appearanceName: NSAppearance.Name = dark ? .darkAqua : .aqua
+    if button.appearance?.name != appearanceName {
+      button.appearance = NSAppearance(named: appearanceName)
+    }
     button.contentTintColor = foreground.withAlphaComponent(0.72)
     button.update(dark: dark, surface: .toolbar)
     glass.updateControlAppearance(dark: dark)

@@ -30,12 +30,29 @@ final class RadiusNativeUpdateControlView: NSView {
   var onActivate: (() -> Void)?
   let button = RadiusNativeCenteredSidebarActionButton(frame: .zero)
   private let glass = RadiusNativeGlassEffectView(placement: .overlay)
-  private let spinner = NSProgressIndicator(frame: .zero)
+  private let spinner: NSProgressIndicator
+  private let reducedMotion: () -> Bool
   private var presentation = RadiusNativeUpdatePresentation()
+  private enum GlyphMode { case download, hourglass, progress }
+  private var glyphMode: GlyphMode?
+  private var glyphImage: NSImage?
+  private var glyphSize: NSSize?
+  private weak var glyphCell: NSCell?
+  private(set) var debugGlyphBuildCount = 0
+  private(set) var debugGlyphAssignmentCount = 0
 
   override var isFlipped: Bool { true }
 
-  override init(frame frameRect: NSRect) {
+  override convenience init(frame frameRect: NSRect) {
+    self.init(frame: frameRect,
+      reducedMotion: { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion })
+  }
+
+  init(frame frameRect: NSRect, reducedMotion: @escaping () -> Bool,
+    spinner: NSProgressIndicator? = nil) {
+    let spinner = spinner ?? NSProgressIndicator(frame: .zero)
+    self.reducedMotion = reducedMotion
+    self.spinner = spinner
     super.init(frame: frameRect)
     isHidden = true
     glass.identifier = .init("radius.native-shell.update-glass")
@@ -104,16 +121,30 @@ final class RadiusNativeUpdateControlView: NSView {
   }
 
   private func updateContent() {
-    let animateProgress = presentation.busy && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    let animateProgress = presentation.busy && !reducedMotion()
+    let mode: GlyphMode = animateProgress ? .progress : presentation.busy ? .hourglass : .download
     // The download symbol's transparent padding leaves its artwork below
     // the canvas center. Lift only that glyph, not the progress indicator.
     (button.cell as? RadiusNativeCenteredSidebarImageCell)?.imageVerticalOffset = presentation.busy ? 0 : 1
     // Status text belongs in the tooltip and accessibility label, never on
     // the control itself, even when the sidebar has room for a wider button.
-    button.image = animateProgress ? nil : NSImage(
-      systemSymbolName: presentation.busy ? "hourglass" : "square.and.arrow.down",
-      accessibilityDescription: nil
-    )?.withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+    // Cache only the current resolved glyph, not control/lifecycle state.
+    // Callers may replace the image or cell; failed creation must retry too.
+    if mode == .progress {
+      if button.image != nil {
+        button.image = nil
+        debugGlyphAssignmentCount += 1
+      }
+      glyphMode = mode; glyphImage = nil; glyphSize = nil; glyphCell = button.cell
+    } else if glyphMode != mode || glyphImage == nil || button.image !== glyphImage
+      || button.cell !== glyphCell || glyphImage?.size != glyphSize {
+      let image = NSImage(systemSymbolName: mode == .hourglass ? "hourglass" : "square.and.arrow.down",
+        accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+      button.image = image
+      glyphMode = mode; glyphImage = image; glyphSize = image?.size; glyphCell = button.cell
+      debugGlyphBuildCount += 1
+      debugGlyphAssignmentCount += 1
+    }
     button.imagePosition = .imageOnly
     button.contentTintColor = presentation.busy ? .labelColor : .systemBlue
     spinner.isHidden = !animateProgress || isHidden

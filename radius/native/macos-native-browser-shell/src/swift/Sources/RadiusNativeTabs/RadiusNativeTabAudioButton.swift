@@ -10,6 +10,10 @@ final class RadiusNativeTabAudioButton: RadiusNativeTabChromeButton {
   private var from: CGFloat = 0
   private var elapsed: Double = 0
   private(set) var visibilityProgress: CGFloat = 0
+  private var artworkMuted: Bool?
+  private var artwork: NSImage?
+  private weak var artworkCell: NSCell?
+  private(set) var debugArtworkUpdateCount = 0
 
   init(clock: RadiusRowAnimationClock? = nil) {
     self.clock = clock ?? Self.sharedClock
@@ -26,13 +30,33 @@ final class RadiusNativeTabAudioButton: RadiusNativeTabChromeButton {
 
   func update(muted: Bool, tabId: Int) {
     let label = muted ? "Unmute Tab" : "Mute Tab"
-    image = NSImage(systemSymbolName: muted ? "speaker.slash.fill" : "speaker.wave.3.fill",
-      accessibilityDescription: label)
-    image?.size = NSSize(width: 14, height: 14)
-    interactionIdentity = "tab-audio:\(tabId)"
-    toolTip = label
-    setAccessibilityLabel(label)
-    setAccessibilityIdentifier("radius.native-shell.tab-audio.\(tabId)")
+    let size = NSSize(width: 14, height: 14)
+    // Only artwork is memoized, per control. Replaced cells/images and failed
+    // symbol creation must still be repaired; style and visibility are separate.
+    if artworkMuted != muted || artwork == nil || image !== artwork
+      || cell !== artworkCell || image?.size != size {
+      let next = NSImage(systemSymbolName: muted ? "speaker.slash.fill" : "speaker.wave.3.fill",
+        accessibilityDescription: label)
+      next?.size = size
+      image = next
+      artwork = next; artworkMuted = muted; artworkCell = cell
+      debugArtworkUpdateCount += 1
+    }
+    let identity = "tab-audio:\(tabId)"
+    if interactionIdentity != identity { interactionIdentity = identity }
+    if accessibilityLabel() != label { setAccessibilityLabel(label) }
+    let identifier = "radius.native-shell.tab-audio.\(tabId)"
+    if accessibilityIdentifier() != identifier { setAccessibilityIdentifier(identifier) }
+
+    // Sidebar discovery consumes toolTip and installs the shared native entry.
+    // Do not recreate an OS tooltip on every unchanged row/hover publication.
+    if let content = RadiusNativeTooltip.content(for: self) {
+      if content != .init(title: label) || toolTip != nil {
+        RadiusNativeTooltip.install(on: self, title: label)
+      }
+    } else if toolTip != label {
+      toolTip = label
+    }
   }
 
   func setPresented(_ visible: Bool, animated: Bool = true) {

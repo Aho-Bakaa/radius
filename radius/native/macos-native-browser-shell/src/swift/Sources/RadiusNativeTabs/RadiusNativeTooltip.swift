@@ -19,7 +19,9 @@ final class RadiusNativeTooltip: NSResponder {
   static func content(for view: NSView) -> Content? { entries.object(forKey: view)?.content }
 
   static func install(on view: NSView, title: String, shortcut: String? = nil, above: Bool = false) {
-    view.toolTip = nil
+    // Clearing an already absent AppKit tooltip still invokes its setter.
+    // Always consume externally supplied tooltips, but leave nil untouched.
+    if view.toolTip != nil { view.toolTip = nil }
     let content = Content(title: title, shortcut: shortcut, above: above)
     if let entry = entries.object(forKey: view) {
       if entry.content != content {
@@ -32,7 +34,7 @@ final class RadiusNativeTooltip: NSResponder {
   }
 
   static func remove(from view: NSView) {
-    view.toolTip = nil
+    if view.toolTip != nil { view.toolTip = nil }
     guard let entry = entries.object(forKey: view) else { return }
     if presenter.current === entry { presenter.hide() }
     view.removeTrackingArea(entry.area)

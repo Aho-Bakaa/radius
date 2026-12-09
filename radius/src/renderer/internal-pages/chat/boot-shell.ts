@@ -428,7 +428,13 @@ function wireComposerTextarea(container: HTMLElement, initialComposerFocus: bool
     if (document.activeElement !== textarea) textarea.focus({ preventScroll: true })
     return document.activeElement === textarea
   })
-  onPrelaunchBootShellDismiss(unbindFocus)
+  onPrelaunchBootShellDismiss(() => {
+    // These listeners retain the boot textarea after its container is removed.
+    // Only retire this shell's handlers; pageFocus may already own the editor.
+    window.removeEventListener('focus', syncFocusHint)
+    window.removeEventListener('blur', syncFocusHint)
+    unbindFocus()
+  })
   if (initialComposerFocus) pageFocus.requestInitialComposerFocus()
   syncFocusHint()
 }
