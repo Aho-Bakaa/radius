@@ -165,7 +165,7 @@
     "@sentry/electron": "^7.10.0",
     "@sentry/profiling-node": "10.42.0",
     "@sentry/react": "^10.42.0",
-    "@tiptap/core": "^3.22.5",
+    "@tiptap/core": "^3.30.5",
     "@tiptap/extension-mention": "^3.22.5",
     "@tiptap/extension-placeholder": "^3.22.5",
     "@tiptap/pm": "^3.22.5",
