@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { openPageChatSplit } from '../../src/renderer/features/chat/open-page-chat-split.ts'
+import { openPageChatSplit, openSelectionSideChat } from '../../src/renderer/features/chat/open-page-chat-split.ts'
 import { withPageContextAttachment } from '../../src/renderer/features/chat/input/chat-page-context-attachment.ts'
 import { normalizeChatPageContextSeed, pageContextForChat, readChatPageContextSeedFromUrl, stripChatPageContextSeedFromUrl, withChatPageContextSeed, withPageContextMention } from '../../src/shared/chat/chat-page-context.ts'
 import { createChatPageContextBootstrap } from '../../src/renderer/internal-pages/chat/page-context-bootstrap.ts'
@@ -12,6 +12,10 @@ import { RendererChatConversationService } from '../../src/renderer/features/cha
 import { createInitialBrowserShellChatHostState } from '../../src/renderer/features/chat/host/browser-shell-chat-host-state.ts'
 import { getDefaultShortcutAccelerator } from '../../src/shared/shortcuts/contracts.ts'
 import { descriptorToTabAttachment } from '../../src/renderer/features/chat/input/browser-shell-mention-context.ts'
+import { buildChatQuoteContext, createChatSurfaceQuoteAttachment } from '../../src/renderer/features/chat/host/chat-surface-quote-attachments.ts'
+import { loadChatPageState, normalizeChatPageState, type ChatPageStatePatch } from '../../src/renderer/internal-pages/chat/chat-page-state.ts'
+import { saveSideChatSelectionDraft } from '../../src/renderer/internal-pages/chat/side-chat-selection.ts'
+import { sendChatSurfaceOpenSideChat } from '../../src/shared/internal-pages/chat-surface-commands.ts'
 
 function fixture() {
   let state = createInitialBrowserShellChatHostState()
@@ -229,4 +233,58 @@ test('bootstrap context is document-local, route-validated, removed from the URL
   assert.equal(createChatPageContextBootstrap('radius://chat/').read().seed, undefined)
   assert.equal(stripChatPageContextSeedFromUrl('https://example.test/#untouched'), 'https://example.test/#untouched')
   release()
+})
+
+test('a selection side chat splits right of the sending chat with the id its page minted', async () => {
+  const h = fixture()
+  h.target.tabs[0]!.url = 'radius://chat/?id=original'
+  const open = (chatId: string) => openSelectionSideChat(h.target, chatId, (target, _extras, uniqueId) => (
+    openPageChatSplit(target, h.extras, uniqueId, h.conversations, id => h.state().projectsById[id])
+  ))
+  const tabId = await open('side-chat-1')
+  assert.equal(h.calls.length, 1)
+  const [url, direction, options] = h.calls[0]!
+  assert.equal(parseChatPageUrl(String(url)), 'side-chat-1')
+  assert.equal(direction, 'right')
+  assert.equal((options as { anchorTabId: number }).anchorTabId, 7)
+  assert.equal(h.byId[tabId!]?.activeConversationId, 'side-chat-1')
+  assert.equal(h.byId[tabId!]?.chatPageContext?.page.url, 'radius://chat/?id=original')
+  assert.equal(h.byId[tabId!]?.projectPath, '/repo/worktree')
+  assert.equal(h.state().activeConversationIdByBrowserTabId[7], 'original')
+
+  // An id that already names an open chat is never rebound to a second tab.
+  assert.equal(await open('original'), null)
+  h.target.tabs.push({ tabId: tabId!, url: String(url), title: 'Chat', favicons: [] })
+  assert.equal(await open('side-chat-1'), null)
+  assert.equal(h.calls.length, 1)
+})
+
+test('a side chat selection is saved as the new chat composer draft before the split is requested', () => {
+  const storage = new Map<string, string>()
+  const save = (chatId: string, patch: ChatPageStatePatch) => {
+    const state = normalizeChatPageState(chatId, patch)
+    storage.set(chatId, JSON.stringify(state))
+    return state
+  }
+  const chatId = saveSideChatSelectionDraft('  why does this fail?  ', () => 'side-chat-id', save)
+  assert.equal(chatId, 'side-chat-id')
+  const quotes = normalizeChatPageState('side-chat-id', JSON.parse(storage.get('side-chat-id')!)).composer.quoteAttachments
+  assert.deepEqual(quotes, [{ id: 'selected-text-quote-side-chat-side-chat-id', text: 'why does this fail?' }])
+  // The side chat page counts its own quote ids from one; the seeded id must not collide.
+  assert.notEqual(createChatSurfaceQuoteAttachment('another')?.id, quotes[0]!.id)
+  assert.equal(
+    buildChatQuoteContext(quotes),
+    '<selected_text_context>\nwhy does this fail?\n</selected_text_context>',
+  )
+
+  assert.equal(saveSideChatSelectionDraft('   ', () => 'empty', save), null)
+  assert.equal(storage.has('empty'), false)
+  assert.equal(saveSideChatSelectionDraft('text', () => 'unsaved', () => null), null)
+  // Without page storage the real store declines, so no split is requested.
+  assert.equal(saveSideChatSelectionDraft('text', () => 'no-storage'), null)
+  assert.equal(loadChatPageState('no-storage'), null)
+
+  const posted: unknown[] = []
+  sendChatSurfaceOpenSideChat((channel, payload) => posted.push({ channel, payload }), 'side-chat-id')
+  assert.deepEqual(posted, [{ channel: 'chat:open-side-chat', payload: { chatId: 'side-chat-id' } }])
 })

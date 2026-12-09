@@ -6,7 +6,10 @@ import test from 'node:test'
 const require = createRequire(import.meta.url)
 // The build config consumes Release Kit's CommonJS SDK through Vite's bundler.
 // Use the same CommonJS interop here rather than native ESM named-export probing.
-const { createSentrySourceMapPlugin } = require('../../build/radius-vite-sentry.ts') as typeof import('../../build/radius-vite-sentry.ts')
+const {
+  createSentrySourceMapPlugin,
+  readSentrySourceMapsEnabled,
+} = require('../../build/radius-vite-sentry.ts') as typeof import('../../build/radius-vite-sentry.ts')
 const moduleLoader = require('node:module')
 const controlledVariables = [
   'SENTRY_AUTH_TOKEN', 'SENTRY_ORG', 'SSL_CERT_FILE', 'CURL_CA_BUNDLE', 'SSL_CERT_DIR',
@@ -79,8 +82,25 @@ test('Sentry source-map plugin fails before vendor loading when custom trust is 
 test('Sentry source-map plugin leaves non-upload builds alone', () => {
   withIsolatedBuildEnv(() => {
     process.env.SSL_CERT_FILE = '/unreviewed-ca.pem'
+    assert.equal(readSentrySourceMapsEnabled(), false)
     assert.equal(createSentrySourceMapPlugin('1.2.3'), null)
     assert.equal(process.env.SSL_CERT_FILE, '/unreviewed-ca.pem')
     assert.equal(process.env.SENTRY_PROPERTIES, undefined)
+  })
+})
+
+test('readSentrySourceMapsEnabled matches createSentrySourceMapPlugin and requires both token and org', () => {
+  withIsolatedBuildEnv(() => {
+    process.env.SENTRY_AUTH_TOKEN = 'dummy-build-token'
+    assert.equal(readSentrySourceMapsEnabled(), false)
+    assert.equal(createSentrySourceMapPlugin('1.2.3'), null)
+
+    delete process.env.SENTRY_AUTH_TOKEN
+    process.env.SENTRY_ORG = 'test-org'
+    assert.equal(readSentrySourceMapsEnabled(), false)
+    assert.equal(createSentrySourceMapPlugin('1.2.3'), null)
+
+    process.env.SENTRY_AUTH_TOKEN = 'dummy-build-token'
+    assert.equal(readSentrySourceMapsEnabled(), true)
   })
 })

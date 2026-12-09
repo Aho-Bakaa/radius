@@ -471,3 +471,44 @@ test('a queued transaction cannot recreate a released surface and accepted work 
   assert.equal(closing.order.includes('select'), false)
   assert.equal(closing.navigations.length, 0)
 })
+
+test('a side chat request splits beside the tab that asked, not the active tab', async () => {
+  const opened: unknown[] = []
+  let listener: ((request: { browserTabId: number; chatId: string }) => void) | null = null
+  let releases = 0
+  const splitTabWithUrl = async () => 9
+  const snapshot = {
+    activeTabId: 7,
+    tabGroups: [],
+    tabs: [{ tabId: 7, url: 'radius://newtab/' }, { tabId: 8, url: 'radius://chat/?id=source' }],
+    splitTabWithUrl,
+  }
+  const service = new RendererChatTabRoutingService(
+    undefined, undefined, undefined, undefined,
+    {
+      available: () => true,
+      subscribeOpenChatFromHistory: () => () => { releases += 1 },
+      subscribeStartChat: () => () => { releases += 1 },
+      subscribeOpenSideChat: (next) => {
+        listener = next
+        return () => { releases += 1 }
+      },
+    },
+    undefined, undefined,
+    async (target, chatId) => {
+      opened.push({ target, chatId })
+      return 9
+    },
+  )
+  const owner = {}
+  service.bind(owner, { getSnapshot: () => snapshot } as unknown as Parameters<typeof service.bind>[1])
+  assert.ok(listener)
+  ;(listener as (request: { browserTabId: number; chatId: string }) => void)({ browserTabId: 8, chatId: 'side-chat' })
+  await Promise.resolve()
+  assert.deepEqual(opened, [{
+    target: { activeTabId: 8, tabs: snapshot.tabs, tabGroups: snapshot.tabGroups, splitTabWithUrl },
+    chatId: 'side-chat',
+  }])
+  assert.equal(service.release(owner), true)
+  assert.equal(releases, 3)
+})

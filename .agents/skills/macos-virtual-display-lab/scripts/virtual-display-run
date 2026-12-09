@@ -1,0 +1,11 @@
+#!/bin/zsh
+# Rebuilds scripts/.build/virtual-display-run when any source is newer (no-op
+# otherwise), then runs it with all arguments. Use this instead of the binary
+# path: .build/ is gitignored, so a worktree that was created or updated after
+# a runner change otherwise keeps running a stale binary (that is how the
+# millisecond-serial runner kept leaking ColorSync registry entries for days
+# after the pooled-serial fix landed).
+set -euo pipefail
+SCRIPT_DIR="${0:A:h}"
+"$SCRIPT_DIR/build.sh" >/dev/null
+exec "$SCRIPT_DIR/.build/virtual-display-run" "$@"

@@ -3,6 +3,7 @@ import type { ChatPageReviewDiffFile } from './contracts/chat'
 
 type ChatSurfaceOpenUrlPost = (channel: 'chat:open-url', payload: { url: string; fullscreen?: boolean }) => void
 type ChatSurfaceOpenUrlInSplitPost = (channel: 'chat:open-url-in-split', payload: { url: string }) => void
+type ChatSurfaceOpenSideChatPost = (channel: 'chat:open-side-chat', payload: { chatId: string }) => void
 type ChatSurfaceCommandPost = (channel: 'chat:command', payload: unknown) => void
 type ChatSurfaceTerminalFocusPost = (
   channel: 'chat:terminal-focus-changed',
@@ -39,6 +40,11 @@ export function sendChatSurfaceOpenUrl(post: ChatSurfaceOpenUrlPost, url: string
 
 export function sendChatSurfaceOpenUrlInSplit(post: ChatSurfaceOpenUrlInSplitPost, url: string): void {
   post('chat:open-url-in-split', { url })
+}
+
+/** The page mints the id so it can save the new chat's composer draft first. */
+export function sendChatSurfaceOpenSideChat(post: ChatSurfaceOpenSideChatPost, chatId: string): void {
+  post('chat:open-side-chat', { chatId })
 }
 
 export function sendChatSurfaceOpenReviewDiff(

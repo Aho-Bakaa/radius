@@ -7,8 +7,8 @@ import {
 export const GETTING_STARTED_TAB_GROUP_NAME = 'Getting Started'
 
 export const GETTING_STARTED_TAB_URLS = [
-  'https://radiusbrowser.com/getting-started',
-  'https://radiusbrowser.com/docs',
+  'https://radius.computer/getting-started',
+  'https://radius.computer/docs',
   'https://x.com/radius_browser',
   'https://www.linkedin.com/company/radiusbrowser',
 ] as const

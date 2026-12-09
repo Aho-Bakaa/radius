@@ -744,8 +744,11 @@ function assertPackagedRadiusAuthConfig(resourcesPath) {
     .map((relativePath) => readAsarFile(asarPath, headerInfo, relativePath).toString())
     .join('\n')
 
-  if (!/"MAIN_VITE_INSPECTOR_API_BASE_URL"\s*:\s*"https:\/\/radiusbrowser\.com\/?"/.test(mainSource)) {
-    fail('MAIN_VITE_INSPECTOR_API_BASE_URL must be baked as https://radiusbrowser.com')
+  // radius.computer is the canonical backend. radiusbrowser.com is still
+  // accepted while the ReleaseKit build value moves over; installed builds
+  // keep calling it and the backend keeps serving /api there.
+  if (!/"MAIN_VITE_INSPECTOR_API_BASE_URL"\s*:\s*"https:\/\/(?:radius\.computer|radiusbrowser\.com)\/?"/.test(mainSource)) {
+    fail('MAIN_VITE_INSPECTOR_API_BASE_URL must be baked as https://radius.computer')
   }
 
   if (!mainSource.includes('radius-workos-auth')) {
@@ -932,7 +935,7 @@ function makeFixture(root, arch, extraAsarFiles = []) {
   mkdirSync(resourcesPath, { recursive: true })
   writeFileSync(executablePath, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
   writeFixtureAsar(path.join(resourcesPath, 'app.asar'), {
-    'out/main/main.js': 'const __vite_import_meta_env__ = { "MAIN_VITE_INSPECTOR_API_BASE_URL": "https://radiusbrowser.com", "MAIN_VITE_WORKOS_CLIENT_ID": "client_radius_fixture" };\n'
+    'out/main/main.js': 'const __vite_import_meta_env__ = { "MAIN_VITE_INSPECTOR_API_BASE_URL": "https://radius.computer", "MAIN_VITE_WORKOS_CLIENT_ID": "client_radius_fixture" };\n'
       + 'const WORKOS_AUTH_REDIRECT_URI = "radius-workos-auth://callback";\n'
       + 'console.log("fixture");\n'.repeat(80),
     ...Object.fromEntries(extraAsarFiles.map((relativePath) => [relativePath, 'fixture packaged file'])),

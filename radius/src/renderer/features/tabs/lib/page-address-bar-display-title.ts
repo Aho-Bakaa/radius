@@ -23,6 +23,8 @@ function isReleaseManagerHost(hostname: string): boolean {
     normalized === '0.0.0.0' ||
     normalized === '::1' ||
     normalized.endsWith('.localhost') ||
+    normalized === 'radius.computer' ||
+    normalized === 'www.radius.computer' ||
     normalized === 'radiusbrowser.com' ||
     normalized === 'www.radiusbrowser.com' ||
     normalized === 'release-kit.dev'

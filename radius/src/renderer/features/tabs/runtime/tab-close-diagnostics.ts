@@ -126,6 +126,23 @@ export function readNativeCloseDiagnostics(
   }
 }
 
+/**
+ * Whether the fork's current-window tab strip still lists the tab. `null` means the fork
+ * could not answer: the read threw, or the id list is incomplete and cannot prove absence.
+ */
+export function nativeWindowListsTab(
+  readSnapshot: () => BrowserShellElectronWebContentsCurrentWindowSnapshot,
+  tabId: number,
+): boolean | null {
+  try {
+    const snapshot = readSnapshot()
+    if (snapshot.ids.includes(tabId)) return true
+    return snapshot.membershipComplete ? false : null
+  } catch {
+    return null
+  }
+}
+
 export function closeDiagnosticError(error: unknown) {
   const clean = (value: string) => value
     .replace(/(?:https?|file):\/\/[^\s)]+/gi, '[redacted-url]')

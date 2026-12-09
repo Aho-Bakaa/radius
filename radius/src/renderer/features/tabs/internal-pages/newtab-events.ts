@@ -243,6 +243,21 @@ export const subscribeToNewtabStartChat = (handler: (request: NewtabStartChatReq
   }
 }
 
+/** A chat page asking for a side chat split anchored on its own tab. */
+export interface ChatOpenSideChatRequest {
+  browserTabId: number
+  chatId: string
+}
+
+const openSideChat = createNewtabEventBridge<ChatOpenSideChatRequest>(
+  'browser-shell:chat-open-side-chat',
+  (detail): detail is ChatOpenSideChatRequest => hasBrowserTabId(detail)
+    && typeof detail.chatId === 'string' && detail.chatId.length > 0,
+)
+
+export const dispatchChatOpenSideChat = openSideChat.dispatch
+export const subscribeToChatOpenSideChat = openSideChat.subscribe
+
 export const dispatchNewtabAttachProject = attachProject.dispatch
 export const subscribeToNewtabAttachProject = attachProject.subscribe
 

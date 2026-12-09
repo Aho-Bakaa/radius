@@ -63,7 +63,7 @@ After the command succeeds:
   - [Radius cookbook](https://radiusbrowser.com/docs/cookbook)
   - [Quickstart guide](https://radiusbrowser.com/docs/quickstart)
   - [Project setup guide](https://radiusbrowser.com/docs/project-settings/setup-scripts)
-- Tell the user that they can email [founders@radiusbrowser.com](mailto:founders@radiusbrowser.com) with any questions.
+- Tell the user that they can email [founders@radius.computer](mailto:founders@radius.computer) with any questions.
 - Leave all demo tabs open for the user to inspect.
 - Do not focus a tab, rename an existing group, split existing tabs, or close user tabs.
 

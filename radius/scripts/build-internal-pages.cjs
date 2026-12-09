@@ -24,7 +24,17 @@ const STAMP_FILENAME = '.radius-stamp.json'
 const appRoot = path.join(__dirname, '..')
 const internalPagesSrc = path.join(appRoot, 'src', 'renderer', 'internal-pages')
 const internalPagesOut = path.join(appRoot, 'out', 'internal-pages')
-const viteBin = path.join(appRoot, 'node_modules', '.bin', 'vite')
+// Run Vite's own JS entry with Node. The node_modules/.bin/vite shim is a
+// shell script, which Windows cannot spawn.
+function resolveViteBin() {
+  try {
+    const pkgPath = require.resolve('vite/package.json', { paths: [appRoot] })
+    return path.join(path.dirname(pkgPath), require(pkgPath).bin.vite)
+  } catch {
+    return null
+  }
+}
+const viteBin = resolveViteBin()
 const viteConfig = path.join(appRoot, 'internal-pages.vite.config.ts')
 const radiusCoreSurfacesConfigPath = path.join(
   appRoot,
@@ -34,7 +44,7 @@ const radiusCoreSurfacesConfigPath = path.join(
   'surfaces.json',
 )
 
-if (!existsSync(viteBin)) {
+if (!viteBin || !existsSync(viteBin)) {
   console.error('[internal-pages] vite is not installed in radius/node_modules. Run `cd radius && pnpm install` first.')
   process.exit(1)
 }
@@ -219,7 +229,7 @@ function cleanupStaleOutputs(pageNames) {
 function runOne(pageName) {
   return new Promise((resolve) => {
     const start = Date.now()
-    const child = spawn(viteBin, ['build', '--config', viteConfig], {
+    const child = spawn(process.execPath, [viteBin, 'build', '--config', viteConfig], {
       cwd: appRoot,
       env: { ...process.env, INTERNAL_PAGE: pageName },
       stdio: ['ignore', 'pipe', 'pipe'],

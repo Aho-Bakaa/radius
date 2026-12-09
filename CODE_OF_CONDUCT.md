@@ -24,7 +24,7 @@ Examples of unacceptable behavior:
 
 Project maintainers are responsible for clarifying and enforcing standards of acceptable behavior and may take appropriate action (warnings, temporary bans, or permanent bans) in response to unacceptable behavior.
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to **conduct@radiusbrowser.com**.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to **conduct@radius.computer**.
 
 ## Attribution
 

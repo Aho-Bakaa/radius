@@ -1,0 +1,121 @@
+name: Turnstile Select test map (web)
+
+# Runs your Vitest job once with per-test coverage and uploads only a source
+# file -> tests map. Source code and coverage data never leave this job.
+# Copied from ci.yml -> chat-surface-tests by `tu-select-js init`. If you change how that job
+# installs or starts its tests, make the same change here.
+#
+# Checks every 2 hours and rebuilds only when main changed in the last
+# 3 hours (the extra hour covers late or dropped scheduled runs). The daily
+# 00:17 UTC run always rebuilds, however late GitHub starts it, so the map never
+# gets too old on a quiet repository. To check less often, change 2-22/2 to
+# 4-20/4; delete that line to rebuild only once a day.
+#
+# It also builds as soon as this file lands on main, so the first map is
+# ready right after the setup pull request merges, and again whenever the file changes.
+on:
+  schedule:
+    - cron: "17 0 * * *"
+    - cron: "17 2-22/2 * * *"
+  push:
+    branches: [main]
+    paths: [".github/workflows/turnstile-select-map-web.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: turnstile-select-map-web
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  changed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rebuild: ${{ steps.check.outputs.rebuild }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: check
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          age=$(( $(date +%s) - $(git log -1 --format=%ct) ))
+          if [ "${{ github.event.schedule }}" = "17 2-22/2 * * *" ] && [ "$age" -ge 10800 ]; then
+            echo "No commits to main in the last 3 hours, so the current map is kept."
+            echo "rebuild=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "rebuild=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  map:
+    needs: changed
+    if: needs.changed.outputs.rebuild == 'true'
+    timeout-minutes: 120
+    runs-on: ubuntu-24.04
+    env:
+      RADIUS_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.24.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build CLI & agent manifests
+        working-directory: radius
+        run: |
+          pnpm generate:agent-harness-manifests
+          pnpm build:radius-cli
+
+      - name: Install Turnstile Select
+        run: npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/turnstile-select" @withturnstile/select
+      - id: turnstile-select-tests-1
+        name: Chat surface unit tests
+        working-directory: radius
+        run: TURNSTILE_SELECT_COVERAGE_DIR="$RUNNER_TEMP/turnstile-select-coverage" TURNSTILE_SELECT_LATEST="$RUNNER_TEMP/turnstile-select/node_modules/@withturnstile/select" pnpm test:chat-surface
+        continue-on-error: true
+      - name: Use the import map if a test step failed
+        if: ${{ steps.turnstile-select-tests-1.outcome == 'failure' }}
+        run: |
+          echo "A test step failed, so its per-test coverage may be incomplete. This map reads imports only."
+          rm -rf "$RUNNER_TEMP/turnstile-select-coverage"
+      - name: Build the Turnstile Select map
+        working-directory: "."
+        shell: bash
+        run: |
+          include_args=()
+          while IFS= read -r pattern; do
+            include_args+=(--include "$pattern")
+          done < <(pnpm --dir radius exec tsx -e "import cfg from './test/chat-surface/vitest.config.mjs'; for (const p of cfg.test.include) console.log(p)")
+          $RUNNER_TEMP/turnstile-select/node_modules/.bin/tu-select-js map \
+            --out turnstile-map.json \
+            --tsconfig radius/tsconfig.test.json \
+            "${include_args[@]}" \
+            --coverage-dir "$RUNNER_TEMP/turnstile-select-coverage"
+        env:
+          TURNSTILE_SELECT_URL: https://select.withturnstile.com
+          TURNSTILE_SELECT_SUITE: web
+      - name: Upload the map
+        working-directory: "."
+        run: $RUNNER_TEMP/turnstile-select/node_modules/.bin/tu-select-js upload turnstile-map.json
+        env:
+          TURNSTILE_SELECT_URL: https://select.withturnstile.com
+          TURNSTILE_SELECT_SUITE: web

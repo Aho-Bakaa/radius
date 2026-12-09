@@ -10,7 +10,7 @@ import ts from 'typescript'
 
 const require = createRequire(import.meta.url)
 const legalChannel = 'browser-shell:workos-auth:open-legal-document'
-const urls = ['https://radiusbrowser.com/terms', 'https://radiusbrowser.com/privacy']
+const urls = ['https://radius.computer/terms', 'https://radius.computer/privacy']
 
 // Execute the production modules, substituting only Electron, CSS, and decorative
 // icons. The DOM tests exercise the real AuthForm hooks and event handlers.

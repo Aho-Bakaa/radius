@@ -347,7 +347,7 @@ test('packaged runtime verifier rejects a legacy Sol backend URL', () => {
   const asarPath = path.join(appPath, 'Contents', 'Resources', 'app.asar')
   const asar = readFileSync(asarPath)
   writeFileSync(asarPath, Buffer.from(
-    asar.toString().replace('https://radiusbrowser.com', 'https://solbrowser.com///'),
+    asar.toString().replace('https://radius.computer', 'https://solbrowser.com///'),
   ))
 
   const result = spawnSync(process.execPath, [
@@ -361,7 +361,7 @@ test('packaged runtime verifier rejects a legacy Sol backend URL', () => {
   })
 
   assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /must be baked as https:\/\/radiusbrowser\.com/)
+  assert.match(result.stderr, /must be baked as https:\/\/radius\.computer/)
 })
 
 test('packaged runtime verifier rejects the legacy Sol auth callback protocol', () => {

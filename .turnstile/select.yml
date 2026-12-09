@@ -1,0 +1,32 @@
+# Turnstile Select settings. Everything here is optional.
+# mode: off | shadow | on. shadow runs every test and reports what it would skip.
+mode: shadow
+
+suites:
+  web:
+    # A suite can set its own mode here; without one it uses the mode above.
+    # Changes here always run the whole suite (added to the defaults: package.json,
+    # lockfiles, tsconfig*.json, jest/vitest/babel config, __mocks__, setup files).
+    full_suite_triggers: []
+    always_run: []
+    # No test can depend on these, so a change only to them doesn't force the full suite.
+    # Proposed by init from the repository's files; remove any a test reads.
+    ignore:
+      - ".gitattributes"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".gitignore"
+      - "packages/brand/src/fonts/**"
+      - "packages/ghostty-terminal/patches/**"
+      - "radius/.release-kit/**"
+      - "radius/native/macos-application-icon/**"
+      - "radius/native/macos-auth-session/**"
+      - "radius/native/macos-bookmark-popover/**"
+      - "radius/native/macos-browser-harness-cursor/**"
+      - "radius/native/macos-dock/**"
+      - "radius/native/macos-downloads/**"
+      - "radius/native/macos-file-exchange/**"
+      - "radius/native/macos-settings/src/bridge/**"
+      - "radius/native/macos-settings/src/common/**"
+      - "radius/native/macos-settings/src/controllers/dialogs/**"
+      - "radius/native/macos-settings/src/controllers/lifecycle/**"
+      - "radius/native/macos-settings/src/dialogs/**"

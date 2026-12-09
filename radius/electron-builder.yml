@@ -74,14 +74,20 @@ extraResources:
     to: rampart
     filter:
       - '**/*'
+      - '!**/._*'
+      - '!**/.DS_Store'
   - from: resources/licenses
     to: licenses
     filter:
       - '**/*'
+      - '!**/._*'
+      - '!**/.DS_Store'
   - from: resources/radius-cli
     to: cli
     filter:
       - '**/*'
+      - '!**/._*'
+      - '!**/.DS_Store'
   - from: resources/build/icons
     to: icons
     filter:
@@ -90,6 +96,8 @@ extraResources:
     to: assets
     filter:
       - '**/*'
+      - '!**/._*'
+      - '!**/.DS_Store'
   - from: ../packages/brand/src/assets/logos
     to: assets/auth/logos
     filter:

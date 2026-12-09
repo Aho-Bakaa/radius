@@ -29,6 +29,7 @@ export default {
   },
   test: {
     // Keep Base UI on the same React instance as the aliased Radius renderer.
+    setupFiles: ['@withturnstile/select/vitest-setup'],
     server: { deps: { inline: [/@base-ui\//, /@floating-ui\//] } },
     include: [
     'radius/test/chat-surface/model-favorites.test.tsx',

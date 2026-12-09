@@ -543,7 +543,7 @@ describe('SharedInterleavedExploreView', () => {
     expect(text).toContain('Movingto loft')
     expect(text).toContain('Could not move to shed')
     expect(text).toContain('Moved to barn')
-    expect(text).toContain('Moved to xnulinux-ci-spike')
+    expect(text).toContain('Moved to feature-branch')
     expect(text).toContain('Moved to Cloud Mac')
     expect(text).not.toContain('Cloud Mac (6536)')
     expect(text).toContain('Started moveto mini')

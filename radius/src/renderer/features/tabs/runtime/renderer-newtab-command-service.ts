@@ -11,6 +11,7 @@ import {
   type NewtabCommandHandlerState,
 } from '../internal-pages/newtab-command-handlers'
 import {
+  dispatchChatOpenSideChat,
   dispatchNewtabAttachFiles,
   dispatchNewtabAttachProject,
   dispatchNewtabReady,
@@ -212,6 +213,9 @@ export class RendererNewtabCommandService {
       },
       onOpenUrlInSplit: (url) => {
         this.currentBinding(owner, generation)?.onOpenUrlInSplit(url, activeWebContents.id)
+      },
+      onOpenSideChat: (request) => {
+        if (this.currentBinding(owner, generation)) dispatchChatOpenSideChat(request)
       },
       onCloseBrowserTab: ({ browserTabId }) => {
         this.currentBinding(owner, generation)?.onCloseBrowserTab(browserTabId)

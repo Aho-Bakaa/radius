@@ -216,7 +216,7 @@ test('contact opens the help page in an ordinary tab, never a split or a chat', 
       omnibarDefaultActionContext(tabs, 7), commandHeld, tabs,
       () => { assert.fail('contact must not create a terminal session') })
     assert.equal(result, 9)
-    assert.deepEqual(calls, [{ kind: 'tab', url: 'https://radiusbrowser.com/get-help' }])
+    assert.deepEqual(calls, [{ kind: 'tab', url: 'https://radius.computer/get-help' }])
   }
 })
 

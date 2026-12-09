@@ -16,4 +16,4 @@ You are welcome to fork, modify, and build on Radius's source code under the MIT
 
 Official notarized releases are distributed only through [radiusbrowser.com](https://radiusbrowser.com) and the official GitHub releases of this repository.
 
-If you have questions about trademark use, contact **legal@radiusbrowser.com**.
+If you have questions about trademark use, contact **legal@radius.computer**.

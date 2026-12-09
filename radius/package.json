@@ -1,7 +1,7 @@
 {
   "name": "radiusbrowser",
   "productName": "Radius",
-  "version": "0.1.104",
+  "version": "0.1.104-nightly.4",
   "private": true,
   "packageManager": "pnpm@10.24.0",
   "type": "module",
@@ -12,7 +12,7 @@
     "dev:settings:catalog": "node ./scripts/dev-native-settings.mjs --catalog",
     "dev:settings": "node ./scripts/dev-native-settings.mjs",
     "dev:nux-chat-streaming": "bash scripts/dev-nux-chat-streaming.sh",
-    "dev": "sh -c 'unset USE_LOCAL_LINK_ELECTRON ELECTRON_OVERRIDE_DIST_PATH; export NODE_PATH=\"$PWD/node_modules${NODE_PATH:+:$NODE_PATH}\"; export ELECTRON_EXEC_PATH=\"$(node ./scripts/resolve-electron-exec-path.cjs)\"; if [ \"$(uname -s)\" = \"Darwin\" ]; then export ELECTRON_OS_CRYPT_APP_NAME=\"${ELECTRON_OS_CRYPT_APP_NAME:-Radius Dev}\"; if [ -z \"$BROWSER_SHELL_USER_DATA_DIR\" ]; then BROWSER_SHELL_USER_DATA_DIR=\"$(node ./scripts/resolve-dev-user-data-dir.cjs)\" || exit $?; export BROWSER_SHELL_USER_DATA_DIR; fi; fi; exec node ./scripts/run-electron-vite-dev.cjs'",
+    "dev": "node ./scripts/run-dev.cjs",
     "dev:pi-oauth-page": "tsx scripts/preview-pi-oauth-page.ts",
     "dev:internal-pages": "INTERNAL_PAGE=${INTERNAL_PAGE:-chat} vite build --watch --config internal-pages.vite.config.ts",
     "build": "pnpm typecheck:tabs-context && pnpm build:app",

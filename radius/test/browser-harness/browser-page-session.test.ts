@@ -1162,6 +1162,32 @@ test('BrowserPageSession waitForLoadState resolves from document.readyState when
   await assert.rejects(() => session.waitForLoadState('load', 120, 20), /waitForLoadState timed out after 120ms/)
 })
 
+test('BrowserPageSession waitForLoadState fails fast when the page is closed mid-wait', async () => {
+  const fakeDebugger = new FakeDebugger()
+  let destroyed = false
+  const wc = {
+    id: 124,
+    debugger: fakeDebugger,
+    getURL: () => 'https://example.test/path',
+    getZoomFactor: () => 1,
+    isDestroyed: () => destroyed,
+    once: () => undefined,
+  } as unknown as WebContents
+  const session = new BrowserPageSession(wc)
+  scriptReadyState(fakeDebugger, () => 'loading')
+
+  const startedAt = Date.now()
+  const pending = session.waitForLoadState('load', 10_000, 20)
+  setTimeout(() => {
+    destroyed = true
+    fakeDebugger.attached = false
+    fakeDebugger.emit('detach', {}, 'target closed')
+  }, 50)
+
+  await assert.rejects(pending, /the page was closed before it reached 'load'/)
+  assert.ok(Date.now() - startedAt < 1_000, 'a closed page must not wait out the 10s timeout')
+})
+
 test('tab.playwright.waitForLoadState honors the object call shape and clamps to the cell budget', async () => {
   const { fakeDebugger } = makeSession()
   let readyState = 'complete'

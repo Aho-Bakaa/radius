@@ -230,7 +230,16 @@ export class BrowserPageSession {
     const startedAt = Date.now()
     while (true) {
       if (this.transport.hasLifecycleState(lifecycleState)) return
-      const readyState = await this.evaluatePageFunction('document.readyState', [], { world: 'main', readonly: false }).catch(() => '')
+      const readyState = await this.evaluatePageFunction('document.readyState', [], { world: 'main', readonly: false }).catch((error: unknown) => {
+        // A closed tab never loads: fail now instead of polling out the whole
+        // timeout and reporting it as a slow page. Other evaluate errors (a
+        // context torn down mid-navigation, a crashed renderer that can be
+        // reattached) are still treated as "not ready yet".
+        if (this.wc.isDestroyed()) {
+          throw new Error(`waitForLoadState: the page was closed before it reached '${state}'.`, { cause: error })
+        }
+        return ''
+      })
       if (state === 'domcontentloaded' && (readyState === 'interactive' || readyState === 'complete')) return
       if (state === 'load' && readyState === 'complete') return
       if (Date.now() - startedAt > timeoutMs) {

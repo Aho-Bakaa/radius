@@ -72,6 +72,7 @@ interface NewtabCommandCallbacks {
   onOpenUrl: (url: string, options?: { fullscreen?: boolean }) => void
   onOpenUrlInTab: (url: string) => void
   onOpenUrlInSplit: (url: string) => void
+  onOpenSideChat?: (request: { browserTabId: number; chatId: string }) => void
   onCloseBrowserTab: (request: { browserTabId: number }) => void
   onTerminalCommandRunningChanged: (request: { browserTabId: number; running: boolean }) => void
   onTerminalDisplayChanged: (request: {
@@ -111,6 +112,7 @@ type RawIpcWebContents = WebContentsHandle & {
 }
 
 const NEWTAB_INTERNAL_PAGE_BRIDGE_WAIT_TIMEOUT_MS = 2_000
+const SIDE_CHAT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const FILE_VIEWER_LAB_PLACEMENT_CHANNELS = new Set([
   'newtab:open-url',
   'newtab:open-url-in-tab',
@@ -309,6 +311,7 @@ function waitForNewtabInternalPageMessageBridge(
 const PAGE_MESSAGE_CHANNELS = [
   'chat:open-url',
   'chat:open-url-in-split',
+  'chat:open-side-chat',
   'chat:terminal-focus-changed',
   'chat:attach-project',
   'chat:remove-project',
@@ -355,6 +358,7 @@ export function createNewtabCommandHandlers(callbacks: NewtabCommandCallbacks) {
     onOpenUrl,
     onOpenUrlInTab,
     onOpenUrlInSplit,
+    onOpenSideChat,
     onCloseBrowserTab,
     onTerminalCommandRunningChanged,
     onTerminalDisplayChanged,
@@ -395,6 +399,16 @@ export function createNewtabCommandHandlers(callbacks: NewtabCommandCallbacks) {
     const url = String(payload?.url || '')
     if (duplicate) return
     if (url) onOpenUrlInSplit(resolveInternalPageAlias(url))
+  }
+
+  const handleOpenSideChat = (rawPayload: unknown) => {
+    const payload = toPageMessagePayload(rawPayload)
+    const duplicate = shouldSkipDuplicateMessage('chat:open-side-chat', rawPayload)
+    // The page mints this id to pre-save the new chat's composer draft. Accept
+    // only the UUID shape it mints, never free-form text bound for a chat URL.
+    const chatId = typeof payload?.chatId === 'string' ? payload.chatId : ''
+    if (duplicate || !SIDE_CHAT_ID_PATTERN.test(chatId)) return
+    onOpenSideChat?.({ browserTabId: activeWebContents.id, chatId })
   }
 
   const handleOpenUrlInTab = (rawPayload: unknown) => {
@@ -724,6 +738,7 @@ export function createNewtabCommandHandlers(callbacks: NewtabCommandCallbacks) {
   const messageHandlersByChannel: Record<PageMessageChannel, (payload: unknown) => void> = {
     'chat:open-url': handleOpenUrl,
     'chat:open-url-in-split': handleOpenUrlInSplit,
+    'chat:open-side-chat': handleOpenSideChat,
     'chat:terminal-focus-changed': handleTerminalFocusChanged,
     'chat:attach-project': handleChatAttachProject,
     'chat:remove-project': handleChatRemoveProject,

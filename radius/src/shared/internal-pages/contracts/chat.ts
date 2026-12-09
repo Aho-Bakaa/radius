@@ -385,6 +385,7 @@ export const CHAT_PAGE = defineInternalPage({
     'chat:command': channel<ChatPageCommand>(),
     'chat:open-url': channel<{ url: string; fullscreen?: boolean }>(),
     'chat:open-url-in-split': channel<{ url: string }>(),
+    'chat:open-side-chat': channel<{ chatId: string }>(),
     'chat:terminal-focus-changed': channel<{ focused: boolean }>(),
     'chat:attach-project': channel<{ requestId: string }>(),
     'chat:remove-project': channel<Record<string, never>>(),

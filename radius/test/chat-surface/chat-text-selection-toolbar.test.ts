@@ -44,7 +44,10 @@ test('selection toolbar prefers above the selection and stays in the viewport', 
   )
 })
 
-test('selection toolbar waits for pointerup before appearing', async () => {
+async function withSelectionToolbar(
+  props: { onAddToChat: (text: string) => void; onAskInSideChat?: (text: string) => void },
+  run: (dom: JSDOM, selectText: () => Promise<void>) => Promise<void>,
+): Promise<void> {
   const dom = new JSDOM('<!doctype html><div id="root"></div>')
   const previousWindow = globalThis.window
   const previousDocument = globalThis.document
@@ -59,7 +62,7 @@ test('selection toolbar waits for pointerup before appearing', async () => {
     .IS_REACT_ACT_ENVIRONMENT = true
   dom.window.requestAnimationFrame = (callback) => dom.window.setTimeout(callback, 0)
   dom.window.cancelAnimationFrame = (id) => dom.window.clearTimeout(id)
-  dom.window.Range.prototype.getClientRects = () => [{
+  const rect = {
     left: 40,
     top: 100,
     right: 140,
@@ -69,18 +72,9 @@ test('selection toolbar waits for pointerup before appearing', async () => {
     x: 40,
     y: 100,
     toJSON: () => ({}),
-  }] as unknown as DOMRectList
-  dom.window.Range.prototype.getBoundingClientRect = () => ({
-    left: 40,
-    top: 100,
-    right: 140,
-    bottom: 120,
-    width: 100,
-    height: 20,
-    x: 40,
-    y: 100,
-    toJSON: () => ({}),
-  })
+  }
+  dom.window.Range.prototype.getClientRects = () => [rect] as unknown as DOMRectList
+  dom.window.Range.prototype.getBoundingClientRect = () => rect
 
   const rootElement = dom.window.document.getElementById('root')
   assert.ok(rootElement)
@@ -89,7 +83,7 @@ test('selection toolbar waits for pointerup before appearing', async () => {
     await act(async () => {
       root.render(React.createElement(
         ChatTextSelectionToolbar,
-        { onAddToChat: () => {} },
+        props,
         React.createElement('p', null, 'select me'),
       ))
     })
@@ -97,26 +91,16 @@ test('selection toolbar waits for pointerup before appearing', async () => {
     const textNode = region?.querySelector('p')?.firstChild
     assert.ok(region)
     assert.ok(textNode)
-
-    region.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true }))
-    const range = dom.window.document.createRange()
-    range.selectNodeContents(textNode)
-    dom.window.getSelection()?.removeAllRanges()
-    dom.window.getSelection()?.addRange(range)
-    await act(async () => {
-      await new Promise((resolve) => dom.window.setTimeout(resolve, 0))
+    await run(dom, async () => {
+      region.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true }))
+      const range = dom.window.document.createRange()
+      range.selectNodeContents(textNode)
+      dom.window.getSelection()?.removeAllRanges()
+      dom.window.getSelection()?.addRange(range)
+      await act(async () => {
+        await new Promise((resolve) => dom.window.setTimeout(resolve, 0))
+      })
     })
-    assert.equal(dom.window.document.querySelector('[data-chat-text-selection-toolbar]'), null)
-
-    await act(async () => {
-      dom.window.document.dispatchEvent(new dom.window.Event('pointerup', { bubbles: true }))
-      await new Promise((resolve) => dom.window.setTimeout(resolve, 0))
-    })
-    assert.ok(dom.window.document.querySelector('[data-chat-text-selection-toolbar]'))
-    assert.deepEqual(
-      Array.from(dom.window.document.querySelectorAll('[data-chat-text-selection-toolbar] button'), button => button.textContent),
-      ['Add to chat'],
-    )
   } finally {
     await act(async () => root.unmount())
     if (previousWindow === undefined) delete (globalThis as { window?: unknown }).window
@@ -134,6 +118,51 @@ test('selection toolbar waits for pointerup before appearing', async () => {
     }
     dom.window.close()
   }
+}
+
+async function releasePointer(dom: JSDOM): Promise<void> {
+  await act(async () => {
+    dom.window.document.dispatchEvent(new dom.window.Event('pointerup', { bubbles: true }))
+    await new Promise((resolve) => dom.window.setTimeout(resolve, 0))
+  })
+}
+
+function toolbarButtons(dom: JSDOM): HTMLButtonElement[] {
+  return Array.from(dom.window.document.querySelectorAll<HTMLButtonElement>(
+    '[data-chat-text-selection-toolbar] button',
+  ))
+}
+
+test('selection toolbar waits for pointerup before appearing', async () => {
+  await withSelectionToolbar({ onAddToChat: () => {} }, async (dom, selectText) => {
+    await selectText()
+    assert.equal(dom.window.document.querySelector('[data-chat-text-selection-toolbar]'), null)
+
+    await releasePointer(dom)
+    assert.ok(dom.window.document.querySelector('[data-chat-text-selection-toolbar]'))
+    // A surface that cannot open a side chat offers only the in-place action.
+    assert.deepEqual(toolbarButtons(dom).map(button => button.textContent), ['Add to chat'])
+  })
+})
+
+test('selection toolbar offers the side chat next to add-to-chat and hands it the selection', async () => {
+  const added: string[] = []
+  const asked: string[] = []
+  await withSelectionToolbar({
+    onAddToChat: text => added.push(text),
+    onAskInSideChat: text => asked.push(text),
+  }, async (dom, selectText) => {
+    await selectText()
+    await releasePointer(dom)
+    const buttons = toolbarButtons(dom)
+    assert.deepEqual(buttons.map(button => button.textContent), ['Add to chat', 'Ask in side chat'])
+
+    await act(async () => buttons[1]!.click())
+    assert.deepEqual(asked, ['select me'])
+    assert.deepEqual(added, [])
+    assert.equal(dom.window.document.querySelector('[data-chat-text-selection-toolbar]'), null)
+    assert.equal(dom.window.getSelection()?.isCollapsed, true)
+  })
 })
 
 test('selected text renders as removable chat context cards', () => {
@@ -166,20 +195,17 @@ test('selected text uses the compact shared attachment card', () => {
     'utf8',
   )
 
-  assert.match(source, /import \{ LetterText as TextInitial, X \} from 'lucide-react'/)
+  assert.match(source, /import \{ LetterText as TextInitial \} from 'lucide-react'/)
+  assert.match(source, /import \{ AttachmentCard \} from '\.\/AttachmentCard'/)
   assert.match(source, /<TextInitial className="h-4 w-4" strokeWidth=\{1\.6\} \/>/)
-  assert.match(source, />\s*Selected Text\s*</)
-  assert.match(source, /w-\[192px\]/)
-  assert.match(source, /aria-label="Remove selected text"/)
-  assert.match(source, /opacity-0/)
-  assert.match(source, /group-hover\/quote:opacity-100/)
-  assert.match(source, /group-focus-within\/quote:opacity-100/)
+  assert.match(source, /subtitle="Selected Text"/)
+  assert.match(source, /removeLabel="Remove selected text"/)
   assert.match(source, /MAX_DISPLAY_TEXT_LENGTH = 20/)
   assert.match(source, /const words = normalized\.split\(' '\)/)
   assert.match(source, /words\.slice\(0, Math\.min\(2, words\.length - 1\)\)/)
   assert.match(source, /return `\$\{start\}…\$\{words\.at\(-1\)\}`/)
-  assert.match(source, /\{displayText\}/)
-  assert.doesNotMatch(source, />\s*Quote\s*</)
+  assert.match(source, /title=\{displayText\}/)
+  assert.doesNotMatch(source, /subtitle="Quote"/)
 })
 
 test('the shared chat shell owns the selection toolbar for host and internal chat surfaces', () => {
@@ -225,6 +251,21 @@ test('the shared chat shell owns the selection toolbar for host and internal cha
   )
   assert.doesNotMatch(surfaceSource, /quoteAttachmentState\.surfaceId/)
   assert.match(internalChatSource, /handleAddSelectionToChat[\s\S]*addQuoteAttachment\(text\)/)
+  assert.match(
+    surfaceSource,
+    /onAskInSideChat=\{controller\.textSelectionActions\.onAskInSideChat\}/,
+  )
+  assert.match(
+    internalChatSource,
+    /handleAskSelectionInSideChat[\s\S]*saveSideChatSelectionDraft\(text\)[\s\S]*sendChatSurfaceOpenSideChat\(post, sideChatId\)/,
+  )
+  assert.match(internalChatSource, /onAskInSideChat: handleAskSelectionInSideChat/)
+  // A side chat is born as an inherited split, which skips the stored-state
+  // restore; the composer must still pick up the quote saved for it.
+  assert.match(
+    internalChatSource,
+    /useState<ChatSurfaceQuoteAttachment\[\]>\(\s*\(\) => loadChatPageState\(chatId, surfaceId\)\?\.composer\.quoteAttachments \?\? \[\],/,
+  )
   assert.match(internalChatSource, /mergeQuoteAttachmentsIntoFeature/)
   assert.match(internalChatSource, /buildChatQuoteContext/)
   assert.doesNotMatch(internalChatSource, /appendChatTextSelectionToDraft/)

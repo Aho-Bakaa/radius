@@ -1,0 +1,4 @@
+interface:
+  display_name: "Attach PR Visual Evidence"
+  short_description: "Record and attach verified PR evidence"
+  default_prompt: "Use $attach-pr-visual-evidence to record a clean runtime demo and embed it in the pull request description."

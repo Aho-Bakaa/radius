@@ -531,6 +531,7 @@ export function ChatSurfaceCore({
     ? (
         <ChatTextSelectionToolbar
           onAddToChat={controller.textSelectionActions.onAddToChat}
+          onAskInSideChat={controller.textSelectionActions.onAskInSideChat}
         >
           {controller.messagesContent}
         </ChatTextSelectionToolbar>
@@ -617,6 +618,7 @@ export interface ChatSurfaceController {
   messagesContent: React.ReactNode
   textSelectionActions?: {
     onAddToChat: (text: string) => void
+    onAskInSideChat?: (text: string) => void
   }
   permissionBanner: React.ReactNode
   authFallbackBanner: React.ReactNode

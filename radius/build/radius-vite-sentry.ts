@@ -21,7 +21,7 @@ export function readPackageVersion(packageMetadata: Record<string, unknown>): st
 }
 
 export function readSentrySourceMapsEnabled(): boolean {
-  return Boolean(process.env.SENTRY_AUTH_TOKEN)
+  return Boolean(process.env.SENTRY_AUTH_TOKEN?.trim() && process.env.SENTRY_ORG?.trim())
 }
 
 export function buildRendererSentryDefines(
@@ -53,8 +53,9 @@ export function buildMainSentryDefines(): Record<string, string> {
 }
 
 export function createSentrySourceMapPlugin(packageVersion: string): PluginOption | null {
+  const authToken = process.env.SENTRY_AUTH_TOKEN?.trim()
   const org = process.env.SENTRY_ORG?.trim()
-  if (!process.env.SENTRY_AUTH_TOKEN || !org) return null
+  if (!authToken || !org) return null
 
   initializeSentryBuildTrust()
 
@@ -65,7 +66,7 @@ export function createSentrySourceMapPlugin(packageVersion: string): PluginOptio
   return sentryVitePlugin({
     org,
     project: process.env.RADIUS_BROWSER_SENTRY_PROJECT ?? RADIUS_BROWSER_SENTRY_PROJECT,
-    authToken: process.env.SENTRY_AUTH_TOKEN,
+    authToken,
     release: {
       name: `radiusbrowser@${packageVersion}`,
     },

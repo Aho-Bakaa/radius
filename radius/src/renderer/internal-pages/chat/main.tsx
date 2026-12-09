@@ -75,6 +75,7 @@ import {
   sendChatSurfaceAttachProject,
   sendChatSurfaceArchiveRecentProject,
   sendChatSurfaceDeleteArchivedProject,
+  sendChatSurfaceOpenSideChat,
   sendChatSurfaceOpenUrlInSplit,
   sendChatSurfaceRemoveProject,
   sendChatSurfaceRestoreArchivedProject,
@@ -281,6 +282,7 @@ import {
 import { installRadiusCoreSurfaceBrowserShellShim } from '@renderer/features/radius-core-surfaces/browser-shell-shim'
 import { chatBootstrapSnapshot } from './bootstrap-snapshot'
 import { chatPageContextBootstrap } from './page-context-bootstrap'
+import { saveSideChatSelectionDraft } from './side-chat-selection'
 import {
   dismissPrelaunchBootShell,
   isPrelaunchBootShellDismissed,
@@ -964,7 +966,11 @@ function ChatInternalPage({
     pending.resolve(payload)
   }
   const attachments = useBrowserShellImageAttachments()
-  const [quoteAttachments, setQuoteAttachments] = React.useState<ChatSurfaceQuoteAttachment[]>([])
+  // Read saved quotes at mount: an inherited split birth skips the stored-state
+  // restore below, and a selection side chat is born with its quote saved.
+  const [quoteAttachments, setQuoteAttachments] = React.useState<ChatSurfaceQuoteAttachment[]>(
+    () => loadChatPageState(chatId, surfaceId)?.composer.quoteAttachments ?? [],
+  )
   const addQuoteAttachment = React.useCallback((text: string) => {
     const attachment = createChatSurfaceQuoteAttachment(text)
     if (!attachment) return
@@ -2606,6 +2612,12 @@ function ChatInternalPage({
     addQuoteAttachment(text)
     focusChatInput()
   }, [addQuoteAttachment, focusChatInput])
+
+  const handleAskSelectionInSideChat = React.useCallback((text: string) => {
+    const sideChatId = saveSideChatSelectionDraft(text)
+    if (sideChatId) sendChatSurfaceOpenSideChat(post, sideChatId)
+    else console.warn('[chat-page] could not save the selection for a side chat')
+  }, [post])
 
   const endStartTransition = React.useCallback(() => {
     startTransitionCleanupRef.current?.()
@@ -4789,6 +4801,7 @@ function ChatInternalPage({
         messagesContent: surfaceMessagesContent,
         textSelectionActions: {
           onAddToChat: handleAddSelectionToChat,
+          onAskInSideChat: handleAskSelectionInSideChat,
         },
         permissionBanner: null,
         authFallbackBanner: null,

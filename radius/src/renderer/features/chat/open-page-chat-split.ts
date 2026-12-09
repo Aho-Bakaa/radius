@@ -3,7 +3,7 @@ import {
   browserShellTabExtrasStore,
   type BrowserShellTabExtras,
 } from '@renderer/features/tabs/state/tab-extras-store'
-import { buildRadiusCoreChatPageUrl } from '@shared/chat/chat-url'
+import { buildRadiusCoreChatPageUrl, parseChatPageUrl } from '@shared/chat/chat-url'
 import { withChatPageContextSeed, type ChatPageContextSeed } from '@shared/chat/chat-page-context'
 import { rendererChatRuntimeService } from './host/renderer-chat-runtime-service'
 import { rendererChatConversationService } from './host/renderer-chat-conversation-service'
@@ -84,4 +84,16 @@ export async function openPageChatSplit(
     })
     throw error
   }
+}
+
+/** Side chat for a transcript selection. The source chat page mints `chatId`
+ * and saves the selection as that chat's composer draft before asking, so the
+ * split is born with its quote attached. The id must not name an open chat. */
+export async function openSelectionSideChat(
+  target: PageChatSplitTarget,
+  chatId: string,
+  open: (target: PageChatSplitTarget, extras: undefined, uniqueId: () => string) => Promise<number | null> = openPageChatSplit,
+): Promise<number | null> {
+  if (target.tabs.some(tab => parseChatPageUrl(tab.url) === chatId)) return null
+  return open(target, undefined, () => chatId)
 }

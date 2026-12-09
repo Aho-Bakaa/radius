@@ -13,11 +13,14 @@ function normalizeQuoteText(text: string): string {
   return text.trim().slice(0, MAX_QUOTE_TEXT_LENGTH)
 }
 
-export function createChatSurfaceQuoteAttachment(text: string): ChatSurfaceQuoteAttachment | null {
+export function createChatSurfaceQuoteAttachment(
+  text: string,
+  id?: string,
+): ChatSurfaceQuoteAttachment | null {
   const normalizedText = normalizeQuoteText(text)
   if (!normalizedText) return null
   return {
-    id: `selected-text-quote-${++nextQuoteId}`,
+    id: id ?? `selected-text-quote-${++nextQuoteId}`,
     text: normalizedText,
   }
 }

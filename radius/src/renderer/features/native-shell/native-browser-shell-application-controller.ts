@@ -5,6 +5,7 @@ import { agentTabsOwnershipStore } from '@renderer/features/tabs/agent-tabs/agen
 import { controlAgentTab } from '@renderer/features/tabs/agent-tabs/agent-tab-user-control'
 import { rendererOmniboxFocusedSessionService } from '@renderer/features/navigation/services/renderer-omnibox-focused-session-service'
 import { captureSplitPlaceholderCancellation } from '@renderer/features/tabs/runtime/renderer-split-placeholder'
+import { nativeWindowListsTab } from '@renderer/features/tabs/runtime/tab-close-diagnostics'
 import {
   getWindowRendererOmniboxWindowController,
   type RendererOmniboxWindowController,
@@ -594,6 +595,10 @@ export class NativeBrowserShellApplicationController {
           rendererOmniboxFocusedSessionService.requestFocus(tabId)
         },
         openNewTabSearch: this.openNewTabSearch,
+        nativeListsTab: (tabId) => nativeWindowListsTab(() => {
+          if (!window.webContents) throw new Error('Native WebContents namespace is unavailable')
+          return window.webContents.getCurrentWindowSnapshot()
+        }, tabId),
         hoverTab: (hoverIntent) => this.services.hoverCard.hover(hoverIntent),
         leaveTab: (leaveIntent) => this.services.hoverCard.leave(leaveIntent),
         openGroupContextMenu: (menuIntent) => this.services.contextMenu.openGroup(menuIntent),

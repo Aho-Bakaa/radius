@@ -31,7 +31,7 @@ export interface OmnibarProjectActions {
   attachProject: (tabId: number, project: OmnibarProject) => void
 }
 
-export const CONTACT_TEAM_URL = 'https://radiusbrowser.com/get-help'
+export const CONTACT_TEAM_URL = 'https://radius.computer/get-help'
 
 export interface OmnibarDefaultActionContext {
   anchorTabId: number | null

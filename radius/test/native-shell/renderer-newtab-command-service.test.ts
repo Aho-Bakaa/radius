@@ -12,7 +12,7 @@ import type {
   WebContentsHandle,
 } from '../../src/renderer/features/tabs/runtime/tab-manager.ts'
 import { setTerminalTabDisplayState, terminalTabDisplayStore } from '../../src/renderer/features/terminal/terminal-tab-display-store.ts'
-import { subscribeToNewtabStartChat } from '../../src/renderer/features/tabs/internal-pages/newtab-events'
+import { subscribeToChatOpenSideChat, subscribeToNewtabStartChat } from '../../src/renderer/features/tabs/internal-pages/newtab-events'
 
 function webContents(
   id: number,
@@ -113,6 +113,49 @@ test('terminal directory messages update only their sending tab and stale handle
   } finally {
     service.release(owner)
     setTerminalTabDisplayState(handle.id, { title: null, cliAppId: null })
+  }
+})
+
+test('a chat page opens a side chat anchored on its own tab, once, and only with a fresh UUID', () => {
+  const host = globalThis as { window?: unknown }
+  const previousWindow = host.window
+  host.window = new EventTarget()
+  const chatId = '3f2b8a6e-1c4d-4e5f-8a9b-0c1d2e3f4a5b'
+  const requested: string[] = []
+  const unsubscribe = subscribeToChatOpenSideChat(request => (
+    requested.push(`${request.browserTabId}:${request.chatId}`)
+  ))
+  const chatHandle = { ...webContents(910003, []), url: 'radius://chat/?id=source' } as WebContentsHandle
+  const webHandle = { ...webContents(910004, []), url: 'https://example.test/' } as WebContentsHandle
+  const harness = managerHarness([chatHandle, webHandle])
+  const service = new RendererNewtabCommandService({ eventTarget: () => null, sessionStorage: () => null })
+  const owner = {}
+  service.bind(owner, binding(harness.manager, []))
+  try {
+    const handlers = service.buildHandlers(owner, chatHandle)
+    assert.equal(handlers.handlePageMessage('chat:open-side-chat', { chatId }), true)
+    // The same click can arrive over more than one page transport.
+    handlers.handlePageMessage('chat:open-side-chat', { chatId })
+    for (const invalid of ['source', '', '../x', `${chatId}?id=other`, 42, null]) {
+      handlers.handlePageMessage('chat:open-side-chat', { chatId: invalid })
+    }
+    assert.equal(
+      service.buildHandlers(owner, webHandle).handlePageMessage('chat:open-side-chat', {
+        chatId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      }),
+      false,
+      'A web page cannot ask the host for a side chat',
+    )
+    assert.deepEqual(requested, [`910003:${chatId}`])
+
+    service.release(owner)
+    handlers.handlePageMessage('chat:open-side-chat', { chatId: 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee' })
+    assert.equal(requested.length, 1, 'A released owner cannot open a side chat')
+  } finally {
+    service.release(owner)
+    unsubscribe()
+    if (previousWindow === undefined) delete host.window
+    else host.window = previousWindow
   }
 })
 

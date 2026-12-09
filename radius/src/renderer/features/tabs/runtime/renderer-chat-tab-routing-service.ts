@@ -35,9 +35,12 @@ import {
 } from '@renderer/features/profiles/state/renderer-profiles-store'
 import type { NativeBrowserShellTabsSource } from '@renderer/features/native-shell/native-browser-shell-tabs-source'
 import {
+  subscribeToChatOpenSideChat,
   subscribeToNewtabStartChat,
+  type ChatOpenSideChatRequest,
   type NewtabStartChatRequest,
 } from '@renderer/features/tabs/internal-pages/newtab-events'
+import { openSelectionSideChat } from '@renderer/features/chat/open-page-chat-split'
 import { DEFAULT_CHAT_CHROME_TITLE } from '@renderer/features/tabs/lib/browser-tab-title'
 import type { SplitDirection } from '@renderer/features/tabs/lib/tab-slots'
 import type { ActiveConversationIdentity, ProjectRecord } from '@renderer/features/chat/context/chat-conversations-state'
@@ -136,6 +139,8 @@ export interface RendererNewtabStartChatEvents {
     listener: (item: BrowserShellChatConversationIndexEntry) => void,
   ) => () => void
   subscribeStartChat: (listener: (request: NewtabStartChatRequest) => void) => () => void
+  /** Optional so a host without side chats simply never receives the request. */
+  subscribeOpenSideChat?: (listener: (request: ChatOpenSideChatRequest) => void) => () => void
 }
 
 export interface RendererChatTabRoutingEffects {
@@ -246,6 +251,7 @@ export class RendererChatTabRoutingService {
         return typeof subscribe === 'function' ? subscribe(listener) : () => {}
       },
       subscribeStartChat: subscribeToNewtabStartChat,
+      subscribeOpenSideChat: subscribeToChatOpenSideChat,
     },
     private readonly effects: RendererChatTabRoutingEffects = {
       enqueueMessage: async (context, message) => {
@@ -259,6 +265,7 @@ export class RendererChatTabRoutingService {
     },
     private readonly readProject: (id: string) => ProjectRecord | undefined =
       id => rendererChatHostStore.getSnapshot().projectsById[id],
+    private readonly openSideChat: typeof openSelectionSideChat = openSelectionSideChat,
   ) {}
 
   bind(owner: object, source: ChatTabRoutingSource): void {
@@ -269,6 +276,8 @@ export class RendererChatTabRoutingService {
       this.unsubscribeEvents = [
         this.events.subscribeStartChat(this.handleNewtabStartChat),
         this.events.subscribeOpenChatFromHistory(this.handleOpenChatFromHistory),
+        ...(this.events.subscribeOpenSideChat
+          ? [this.events.subscribeOpenSideChat(this.handleOpenSideChat)] : []),
       ]
     }
   }
@@ -716,6 +725,18 @@ export class RendererChatTabRoutingService {
     } else {
       void this.openChatInCurrentTab(options).catch(error => console.warn('[chat-routing] start failed', error))
     }
+  }
+
+  /** Anchor on the tab that asked, which need not be the window's active tab. */
+  private readonly handleOpenSideChat = ({ browserTabId, chatId }: ChatOpenSideChatRequest): void => {
+    const snapshot = this.source?.getSnapshot()
+    if (!snapshot) return
+    void this.openSideChat({
+      activeTabId: browserTabId,
+      tabs: snapshot.tabs,
+      tabGroups: snapshot.tabGroups,
+      splitTabWithUrl: snapshot.splitTabWithUrl,
+    }, chatId).catch(error => console.warn('[chat-routing] side chat failed', error))
   }
 
   private readonly handleOpenChatFromHistory = (

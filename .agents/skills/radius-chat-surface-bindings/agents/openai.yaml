@@ -1,0 +1,7 @@
+interface:
+  display_name: "Radius Chat Surface Bindings"
+  short_description: "Radius chat surface binding guardrails"
+  default_prompt: "Use $radius-chat-surface-bindings when changing sidechat, chat-page routing, or composer ownership in Radius."
+
+policy:
+  allow_implicit_invocation: true

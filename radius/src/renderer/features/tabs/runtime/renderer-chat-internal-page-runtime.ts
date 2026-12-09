@@ -49,7 +49,6 @@ export const rendererChatInternalPageRuntimeService =
       selectConversationForTab: rendererChatConversationService.selectConversationForTab,
       setConversationFaviconStatus: rendererChatConversationService.setConversationFaviconStatus,
       setConversationHoverPreviewText: rendererChatConversationService.setConversationHoverPreviewText,
-      setConversationInputState: rendererChatConversationService.setConversationInputState,
       setPopoverPreviewTabId: rendererTabPreviewStore.set,
       setRuntimeSelection: rendererChatRuntimeService.setRuntimeSelection,
       updateConversationLabel: rendererChatConversationService.updateConversationLabel,

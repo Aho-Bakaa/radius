@@ -23,7 +23,7 @@ it.each(['unchanged', 'new text', 'new link', 'identical draft', 'rejected', 'ti
     const newerAttachment = { ...originalAttachment, id: 'new-file', originalName: 'next.mov', absolutePath: '/tmp/next.mov' }
     let editorRef: React.MutableRefObject<Editor | null>
     let submitted: ChatInputEditorContent | undefined
-    let draft = { text: 'Check this recording', html: initialHtml }
+    let draft = { text: '', html: '' }
     let attachments = [originalAttachment]
     let updateAttachments: React.Dispatch<React.SetStateAction<typeof attachments>>
     let setLiveTurn: React.Dispatch<React.SetStateAction<boolean>>

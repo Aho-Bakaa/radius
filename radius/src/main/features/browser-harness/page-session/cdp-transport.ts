@@ -302,7 +302,9 @@ export class CdpTransport {
     this.oopifSessions.clear()
     this.frameSessions.clear()
     this.lifecycleEvents.clear()
-    this.resolveLifecycleWaiters()
+    // The target is gone, so no lifecycle event will arrive for these waiters.
+    // Release them now instead of leaving them to their timeouts.
+    this.resolveLifecycleWaiters({ force: true })
   }
 
   private resetPageContext(): void {
@@ -429,9 +431,9 @@ export class CdpTransport {
     this.resolveLifecycleWaiters()
   }
 
-  private resolveLifecycleWaiters(): void {
+  private resolveLifecycleWaiters({ force = false }: { force?: boolean } = {}): void {
     for (const waiter of Array.from(this.lifecycleWaiters)) {
-      if (!this.hasLifecycleState(waiter.state)) continue
+      if (!force && !this.hasLifecycleState(waiter.state)) continue
       this.lifecycleWaiters.delete(waiter)
       waiter.resolve()
     }

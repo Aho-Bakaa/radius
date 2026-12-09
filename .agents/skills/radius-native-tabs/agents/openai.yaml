@@ -1,0 +1,4 @@
+interface:
+  display_name: "Radius Native Tabs"
+  short_description: "Build Radius tab features on native fork APIs"
+  default_prompt: "Use $radius-native-tabs to implement Radius tab behavior with native Electron fork tab APIs."

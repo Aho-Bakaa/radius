@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+const { spawnSync } = require('node:child_process')
 const { accessSync, constants } = require('node:fs')
 const { resolve } = require('node:path')
 
@@ -17,6 +18,15 @@ if (overridePath) {
   process.stdout.write(resolvedOverridePath)
   process.exit(0)
 }
+
+// Callers capture stdout as the path. Requiring electron downloads the binary
+// when it is missing and logs that to stdout, so trigger it first in a child
+// whose stdout is our stderr. The require below then finds the binary in place.
+const warmup = spawnSync(process.execPath, ['-e', "require('electron')"], {
+  cwd: __dirname,
+  stdio: ['ignore', 2, 2],
+})
+if (warmup.status !== 0) process.exit(warmup.status ?? 1)
 
 const electronPath = require('electron')
 

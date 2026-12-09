@@ -7,7 +7,7 @@ Please **do not** report security vulnerabilities through public GitHub issues, 
 Instead, report them privately using either:
 
 1. **GitHub Private Vulnerability Reporting** (preferred): open the **Security** tab of this repository and select **Report a vulnerability**.
-2. **Email:** Send details to **security@radiusbrowser.com**.
+2. **Email:** Send details to **security@radius.computer**.
 
 Include as much detail as possible:
 

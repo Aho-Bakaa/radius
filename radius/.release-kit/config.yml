@@ -53,6 +53,10 @@ jobs:
       preview:
         arch:
           - arm64
+    secrets:
+      - SENTRY_AUTH_TOKEN
+      - SENTRY_ORG
+      - RADIUS_BROWSER_SENTRY_DSN
     files:
       - name: brand-fonts-overlay
         extractTo: ..
@@ -67,6 +71,10 @@ jobs:
         timeoutMinutes: 15
         run: node ./scripts/ensure-electron.cjs
 
+      - name: Verify sync client settings and guards
+        timeoutMinutes: 5
+        run: pnpm test:sync
+
       - name: Stage optional brand fonts
         timeoutMinutes: 5
         run: |
@@ -79,12 +87,15 @@ jobs:
       - name: Build and package Radius
         timeoutMinutes: 60
         run: |
-          export NODE_OPTIONS="--max-old-space-size=8192${NODE_OPTIONS:+ $NODE_OPTIONS}"
+          SENTRY_DEBUG_FILES_DIR="$(mktemp -d "${TMPDIR:-/tmp}/radius-sentry-debug-files.XXXXXX")"
+          SENTRY_DEBUG_FILES_PID=""
           RAMPART_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/radius-rampart-logs.XXXXXX")"
           RAMPART_PID=""
           cleanup_background_work() {
-            if [ -n "${RAMPART_PID:-}" ]; then kill "$RAMPART_PID" 2>/dev/null || true; fi
-            rm -rf "$RAMPART_LOG_DIR"
+            for pid in "${SENTRY_DEBUG_FILES_PID:-}" "${RAMPART_PID:-}"; do
+              if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
+            done
+            rm -rf "$SENTRY_DEBUG_FILES_DIR" "$RAMPART_LOG_DIR"
           }
           trap cleanup_background_work EXIT
           start_rampart_suite() {
@@ -104,17 +115,31 @@ jobs:
             fi
           }
           start_rampart_suite source pnpm test:rampart
+          . scripts/prepare-release-env.sh
+          if [ -n "${SENTRY_AUTH_TOKEN:-}" ]; then
+            node scripts/download-electron-debug-files.mjs "$SENTRY_DEBUG_FILES_DIR" --arch "${RELEASE_KIT_MATRIX_ARCH}" &
+            SENTRY_DEBUG_FILES_PID="$!"
+          fi
           RADIUS_CLI_STAGE_SOURCE=workspace pnpm run build:app
           node --test test/packaging/sandboxed-preload-bundles.test.mjs
           retry_release_step() { attempts="$1"; shift; delay=20; count=1; until "$@"; do status="$?"; if [ "$count" -ge "$attempts" ]; then return "$status"; fi; echo "[release-kit] command failed with exit $status (attempt $count/$attempts); retrying in ${delay}s: $*" >&2; sleep "$delay"; count=$((count + 1)); delay=$((delay * 2)); done; }
-          retry_release_step 3 pnpm exec electron-builder --mac --"${RELEASE_KIT_MATRIX_ARCH}" --publish never --config.forceCodeSigning=true --config.compression=store
+          if [ "${RELEASE_KIT_LANE:-}" = "preview" ]; then
+            CSC_IDENTITY_AUTO_DISCOVERY=false retry_release_step 3 pnpm exec electron-builder --mac --"${RELEASE_KIT_MATRIX_ARCH}" --publish never --config.forceCodeSigning=false --config.mac.identity=null --config.dmg.sign=false --config.compression=store
+          else
+            retry_release_step 3 pnpm exec electron-builder --mac --"${RELEASE_KIT_MATRIX_ARCH}" --publish never --config.forceCodeSigning=true --config.compression=store
+          fi
           if [ -n "${RELEASE_KIT_PACKAGED_APP_READY_FILE:-}" ]; then : > "$RELEASE_KIT_PACKAGED_APP_READY_FILE"; fi
           finish_rampart_suite source pnpm test:rampart
           APP_OUT_DIR=dist/mac
           if [ "${RELEASE_KIT_MATRIX_ARCH}" = "arm64" ]; then APP_OUT_DIR=dist/mac-arm64; fi
           pnpm verify:packaged-runtime "$APP_OUT_DIR" --arch "${RELEASE_KIT_MATRIX_ARCH}"
           pnpm verify:packaged-rampart "$APP_OUT_DIR/Radius.app"
-          node scripts/verify-packaged-icon-assets.mjs "$APP_OUT_DIR"
+          if [ -n "${SENTRY_DEBUG_FILES_PID:-}" ]; then
+            wait "$SENTRY_DEBUG_FILES_PID"
+            SENTRY_DEBUG_FILES_PID=""
+          fi
+          node scripts/upload-sentry-debug-files.mjs "$APP_OUT_DIR" --arch "${RELEASE_KIT_MATRIX_ARCH}" --debug-files-dir "$SENTRY_DEBUG_FILES_DIR"
+          node scripts/verify-packaged-icons.mjs "$APP_OUT_DIR"
     artifacts:
       - dist/*.dmg
       - dist/*.zip
@@ -129,5 +154,17 @@ jobs:
     steps:
       - name: Verify staged release artifacts
         run: |
-          test "$(find .release-kit/artifacts/build -type f | wc -l | tr -d ' ')" -gt 0
-          find .release-kit/artifacts/build -type f -print
+          STAGED_DIR=".release-kit/artifacts/build"
+          test -d "$STAGED_DIR"
+          find "$STAGED_DIR" -type f -print | sort
+          DMG_COUNT="$(find "$STAGED_DIR" -type f -name '*.dmg' -size +0c | wc -l | tr -d ' ')"
+          ZIP_COUNT="$(find "$STAGED_DIR" -type f -name '*-mac.zip' -size +0c | wc -l | tr -d ' ')"
+          BLOCKMAP_COUNT="$(find "$STAGED_DIR" -type f -name '*.blockmap' -size +0c | wc -l | tr -d ' ')"
+          YML_COUNT="$(find "$STAGED_DIR" -type f -name 'latest-mac.yml' -size +0c | wc -l | tr -d ' ')"
+          CONTRACT_COUNT="$(find "$STAGED_DIR" -type f -name 'release-kit-update-contract-darwin-*.json' -size +0c | wc -l | tr -d ' ')"
+          echo "[release-kit] staged counts: dmg=$DMG_COUNT zip=$ZIP_COUNT blockmap=$BLOCKMAP_COUNT latest-mac.yml=$YML_COUNT contract=$CONTRACT_COUNT"
+          test "$DMG_COUNT" -gt 0
+          test "$ZIP_COUNT" -gt 0
+          test "$BLOCKMAP_COUNT" -gt 0
+          test "$YML_COUNT" -gt 0
+          test "$CONTRACT_COUNT" -gt 0

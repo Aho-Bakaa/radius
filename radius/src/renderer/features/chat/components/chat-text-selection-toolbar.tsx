@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 const MAX_CHAT_TEXT_SELECTION_LENGTH = 20_000
 const TOOLBAR_VIEWPORT_INSET_PX = 8
 const TOOLBAR_SELECTION_GAP_PX = 7
+const TOOLBAR_BUTTON_CLASS_NAME = 'whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-white/10'
 
 interface SelectionRect {
   left: number
@@ -30,6 +31,8 @@ interface ActiveSelection {
 interface ChatTextSelectionToolbarProps {
   children: React.ReactNode
   onAddToChat: (text: string) => void
+  /** Omitted on surfaces that cannot open a side chat; the button is then hidden. */
+  onAskInSideChat?: (text: string) => void
 }
 
 export function normalizeChatTextSelection(text: string): string {
@@ -95,6 +98,7 @@ function clearDocumentSelection(): void {
 export function ChatTextSelectionToolbar({
   children,
   onAddToChat,
+  onAskInSideChat,
 }: ChatTextSelectionToolbarProps) {
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   const toolbarRef = React.useRef<HTMLDivElement | null>(null)
@@ -215,11 +219,20 @@ export function ChatTextSelectionToolbar({
         >
           <button
             type="button"
-            className="rounded-md px-2.5 py-1 text-xs font-medium hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-white/10"
+            className={TOOLBAR_BUTTON_CLASS_NAME}
             onClick={() => runAction(onAddToChat)}
           >
             Add to chat
           </button>
+          {onAskInSideChat ? (
+            <button
+              type="button"
+              className={TOOLBAR_BUTTON_CLASS_NAME}
+              onClick={() => runAction(onAskInSideChat)}
+            >
+              Ask in side chat
+            </button>
+          ) : null}
         </div>,
         document.body,
       )

@@ -10148,12 +10148,11 @@ diffs-container {
   padding: 8px;
   border: 1px solid color-mix(in srgb, var(--newtab-card-border) 72%, rgba(0, 0, 0, 0.12));
   border-radius: 12px;
-  background: var(--newtab-popover-bg, var(--chat-input-bg, #ffffff));
+  /* The portalled chat menu can inherit a translucent composer color. */
+  background: rgb(from var(--newtab-popover-bg, var(--chat-input-bg, #ffffff)) r g b / 1);
   box-shadow:
     0 18px 42px rgba(15, 23, 42, 0.16),
     0 1px 0 rgba(255, 255, 255, 0.72) inset;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   color: var(--newtab-fg);
 }
 

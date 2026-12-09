@@ -45,6 +45,8 @@ Thumbs.db
 .claude/
 .codex/
 .cursor/
-.agents/
+.agents/*
+# Shared contributor skills are tracked; everything else under .agents/ stays local.
+!.agents/skills/
 .tab-context-debug.log
 

@@ -20,6 +20,7 @@
       "chat:command",
       "chat:open-url",
       "chat:open-url-in-split",
+      "chat:open-side-chat",
       "chat:terminal-focus-changed",
       "chat:attach-project",
       "chat:remove-project",

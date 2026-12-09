@@ -19,7 +19,10 @@ electronSourceTest('Radius dev forces electron-vite to use the Radius Electron f
   const packageJson = JSON.parse(
     await readFile(join(radiusRoot, 'package.json'), 'utf8'),
   ) as { scripts?: Record<string, string> }
-  const devScript = packageJson.scripts?.dev ?? ''
+  const devScript = [
+    packageJson.scripts?.dev ?? '',
+    await readFile(join(radiusRoot, 'scripts/run-dev.cjs'), 'utf8'),
+  ].join('\n')
   const devRunner = await readFile(devElectronViteRunnerPath, 'utf8')
   const builderConfig = await readFile(join(radiusRoot, 'electron-builder.yml'), 'utf8')
   const makefile = await readFile(join(radiusRoot, '..', 'Makefile'), 'utf8')
@@ -35,12 +38,12 @@ electronSourceTest('Radius dev forces electron-vite to use the Radius Electron f
 
   assert.match(
     devScript,
-    /ELECTRON_EXEC_PATH="\$\(node \.\/scripts\/resolve-electron-exec-path\.cjs\)"/,
+    /ELECTRON_EXEC_PATH = runNodeScript\('\.\/scripts\/resolve-electron-exec-path\.cjs'\)/,
     'electron-vite should not resolve a root workspace electron peer',
   )
   assert.match(
     devScript,
-    /ELECTRON_OS_CRYPT_APP_NAME="\$\{ELECTRON_OS_CRYPT_APP_NAME:-Radius Dev\}"/,
+    /ELECTRON_OS_CRYPT_APP_NAME = env\.ELECTRON_OS_CRYPT_APP_NAME \|\| 'Radius Dev'/,
     'direct Radius dev launches should use the dev-only macOS OSCrypt identity',
   )
   assert.match(

@@ -34,7 +34,6 @@ type ChatInternalPageStaticDeps = Pick<
   | 'selectConversationForTab'
   | 'setConversationFaviconStatus'
   | 'setConversationHoverPreviewText'
-  | 'setConversationInputState'
   | 'setPopoverPreviewTabId'
   | 'setRuntimeSelection'
   | 'updateConversationLabel'

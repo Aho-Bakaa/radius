@@ -19,8 +19,8 @@ const parserSource = sourceFunction('../../src/main/features/settings/native-set
 const handlerSource = sourceFunction('../../src/main/index.ts', 'handleNativeNuxAction')
 
 test('legal destinations are exact public HTTPS pages, never renderer-supplied URLs', () => {
-  assert.equal(nuxLegalDocumentUrl('terms'), 'https://radiusbrowser.com/terms')
-  assert.equal(nuxLegalDocumentUrl('privacy'), 'https://radiusbrowser.com/privacy')
+  assert.equal(nuxLegalDocumentUrl('terms'), 'https://radius.computer/terms')
+  assert.equal(nuxLegalDocumentUrl('privacy'), 'https://radius.computer/privacy')
   for (const value of [null, undefined, {}, [], 'Terms', 'https://evil.test', 'javascript:alert(1)', '../privacy']) {
     assert.equal(nuxLegalDocumentUrl(value), null)
   }
@@ -50,7 +50,7 @@ test('real main handler opens the selected document without auth or setup mutati
   for (const document of ['terms', 'privacy', 'https://evil.test']) {
     await exports.handleNativeNuxAction({ type: 'open-legal-document', document })
   }
-  assert.deepEqual(opened, ['https://radiusbrowser.com/terms', 'https://radiusbrowser.com/privacy'])
+  assert.deepEqual(opened, ['https://radius.computer/terms', 'https://radius.computer/privacy'])
 })
 
 test('external-browser failure is contained without rejecting the native action', async () => {
