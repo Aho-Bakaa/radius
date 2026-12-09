@@ -446,6 +446,12 @@ export class NativeBrowserShellViewportGeometryController {
         this.onViewportPresented?.(geometry.sequence, viewport.webContentsHandleId)
       }).catch(() => {
         // Closing a window or losing its compositor cannot expose pending panes.
+        // A transient native failure is not a presentation receipt. Permit the
+        // next reconciliation to wait again even if the pane geometry did not
+        // change. Never let an obsolete rejection invalidate a newer request.
+        if (generation === this.presentationGeneration && geometry.sequence === this.latestGeometry?.sequence) {
+          this.presentationIdentity = null
+        }
       })
     }
   }
