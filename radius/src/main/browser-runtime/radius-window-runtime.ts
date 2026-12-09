@@ -110,14 +110,14 @@ export class RadiusWindowRuntime {
       },
     }, report, `browser-window:${window.id}`)
     this.session.start()
-    this.titles = policy.titleProfile ? new WindowTabTitleService({
+    this.titles = policy.nativeChrome && policy.titleProfile ? new WindowTabTitleService({
       read: () => this.session.getSnapshot().model,
       observe: changed => this.session.subscribe(changed),
       profile: policy.titleProfile,
       authorized: () => this.isAuthorized(),
       lookupConversation: id => chatStorage.lookupConversation(id),
       observeConversations: subscribeConversationTitles,
-      commit: plan => (window as BrowserWindow & NativeSessionWindow).applyBrowserTabModelTransaction(plan),
+      changed: () => this.adapter?.refresh(),
     }, report) : null
     this.titles?.start()
     this.terminal = new WindowTerminalBridge(window as BrowserWindow & TerminalSurfaceWindow, () => this.isAuthorized(),
@@ -148,7 +148,11 @@ export class RadiusWindowRuntime {
         acknowledge: result => port.acknowledge(result),
         showTabMenu: request => port.showContextMenu(host, policy.presentation().shellId, request),
         forward: intent => { if (!host.isDestroyed()) host.send(NATIVE_BROWSER_SHELL_INTENT_EVENT, intent) },
-      }, () => ({ ...policy.presentation(), favicons: this.favicons.images }), report)
+      }, () => ({
+        ...policy.presentation(),
+        favicons: this.favicons.images,
+        chatTitle: tab => this.titles?.title(tab) ?? null,
+      }), report)
     } else this.adapter = null
     if (policy.nativeChrome) this.favicons.start()
     host.on('did-start-navigation', this.navigation)

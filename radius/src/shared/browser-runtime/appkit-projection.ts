@@ -5,7 +5,7 @@ import { browserShellTabExtrasFromMetadata } from '../tabs/tab-extras'
 import { tabGroupProjectContext } from '../tabs/tab-project-context'
 import { buildSidebarGroupSectionMap } from '../tabs/sidebar-sections'
 import { getBrowserTabFaviconsForUrl, getTerminalPageFaviconDataUri } from '../tabs/page-favicon'
-import { tabOwnedTitleFromMetadata, tabOwnedTitleSource } from '../tabs/tab-owned-title'
+import { chatTabTitleSource } from '../tabs/chat-tab-title-source'
 import { toUserFacingInternalPageUrl } from '../internal-pages/urls'
 import { parseRadiusCoreSurfaceUrl } from '../radius-core-surfaces'
 import {
@@ -27,6 +27,7 @@ export interface WindowPresentation {
   pagePopup?: boolean
   groupNameProgress?: ReadonlyMap<string, { loading: boolean; generation: number }>
   favicons?: ReadonlyMap<number, string>
+  chatTitle?: (tab: BrowserWindowModel['states'][number]) => string | null
 }
 
 const emptyToolbar: NativeBrowserShellPaneToolbarLayout = {
@@ -95,7 +96,7 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
   const slot = model.layout.slots.find(slot => slot.id === model.layout.activeSlotId)
   const visible = slot ? leaves(slot.root) : []
   const single = visible.length === 1 ? visible[0].tabId : null
-  const { groupNameProgress, favicons, ...chromePresentation } = presentation
+  const { groupNameProgress, favicons, chatTitle, ...chromePresentation } = presentation
   const nativeGroups = projectNativeGroups(model, supplemental, groupNameProgress)
   return {
     sidebarCollapsed: false, sidebarWidth: NATIVE_BROWSER_SHELL_SIDEBAR_WIDTH,
@@ -129,13 +130,13 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
     tabs: model.ids.map(tabId => {
       const tab = states.get(tabId)
       const extra = supplemental?.tabs.find(tab => tab.tabId === tabId)
-      const source = tabOwnedTitleSource(tab?.url, tab?.metadata)
-      const terminalTitle = extra && extra.url === toUserFacingInternalPageUrl(tab?.url)
-        && (parseRadiusCoreSurfaceUrl(tab?.url)?.surfaceName === 'terminal' || (source && extra.terminalTitleActive))
-        ? extra.title.trim() || null : null
-      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? terminalTitle
-        ?? tabOwnedTitleFromMetadata(tab?.url, tab?.metadata)
-        ?? (source?.defaultTitle || tab?.title || tab?.url || 'New Tab')
+      const surface = parseRadiusCoreSurfaceUrl(tab?.url)?.surfaceName
+      const rendererTitle = extra && (surface === 'chat' || surface === 'terminal')
+        && extra.url === toUserFacingInternalPageUrl(tab?.url) ? extra.title.trim() || null : null
+      const terminalTitle = surface === 'terminal' || extra?.terminalTitleActive ? rendererTitle : null
+      const savedTitle = tab && surface === 'chat' ? chatTitle?.(tab) : null
+      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? terminalTitle ?? savedTitle
+        ?? rendererTitle ?? (chatTabTitleSource(tab?.url, tab?.metadata)?.defaultTitle || tab?.title || tab?.url || 'New Tab')
       const theme = presentation.dark ? 'dark' : 'light'
       const image = favicons?.get(tabId)
       const candidates = image ? [image] : extra?.url === tab?.url ? extra?.favicons : tab?.favicons

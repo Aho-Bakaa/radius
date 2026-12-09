@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
-import { metadataWithOwnedTabTitle, tabOwnedTitleSource } from '../../src/shared/tabs/tab-owned-title'
 import { nativeTabMoveStructure } from '../../src/main/browser-runtime/tab-move-fence'
 import test from 'node:test'
 import { BrowserWindowSession } from '../../src/main/browser-runtime/window-session'
 import { MainAppKitAdapter } from '../../src/main/browser-runtime/main-appkit-adapter'
-import { projectAppKitWindow } from '../../src/shared/browser-runtime/appkit-projection'
+import { projectAppKitWindow, type WindowPresentation } from '../../src/shared/browser-runtime/appkit-projection'
 import { sanitizeNativeBrowserShellState } from '../../src/shared/native-shell/sanitize'
 import { buildRadiusCoreExtensionSurfaceUrl } from '../../src/shared/radius-core-surfaces'
 import type { BrowserWindowCommand, BrowserWindowModel } from '../../src/shared/browser-runtime/window-session'
@@ -104,7 +103,10 @@ test('AppKit title projection uses native override metadata before and after an 
 })
 
 test('AppKit resolves saved chat labels and uses only current live terminal presentation', () => {
-  const f = setup()
+  let resolvedTitle: string | null = null
+  const f = setup(undefined, false, () => ({
+    ...presentation, chatTitle: tab => tab.url === 'radius://chat/?id=first' ? resolvedTitle : null,
+  }))
   const chat = { id: 11, url: 'radius://chat/?id=first', title: 'New Chat' }
   const terminal = { id: 22, url: buildRadiusCoreExtensionSurfaceUrl('terminal')!, title: 'Terminal' }
   const website = { id: 33, url: 'https://one.test/', title: 'Website' }
@@ -122,22 +124,25 @@ test('AppKit resolves saved chat labels and uses only current live terminal pres
     ],
   }
   assert.equal(f.adapter.present(renderer), true)
-  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['New Chat', 'Build log', 'Website'])
-  const named = { ...chat, metadata: metadataWithOwnedTabTitle({}, tabOwnedTitleSource(chat.url, {})!.key, 'Saved conversation') }
-  f.change({ states: [named, terminal, website] })
+  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Named conversation', 'Build log', 'Website'])
+  const before = f.session.getSnapshot().model
+  resolvedTitle = 'Saved conversation'
+  f.adapter.refresh()
+  assert.deepEqual(f.session.getSnapshot().model, before)
+  assert.equal('chatTitle' in f.states.at(-1)!, false)
   assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Saved conversation', 'Build log', 'Website'])
   const terminalDock = { ...renderer.tabs[0], title: 'Running build', terminalTitleActive: true as const }
   assert.equal(f.adapter.present({ ...renderer, tabs: [terminalDock, ...renderer.tabs.slice(1)] }), true)
   assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Running build', 'Build log', 'Website'])
 
-  f.change({ states: [{ ...named, url: 'radius://chat/?id=second' }, terminal, website] })
+  f.change({ states: [{ ...chat, url: 'radius://chat/?id=second' }, terminal, website] })
   assert.equal(f.states.at(-1)!.tabs[0].title, 'New Chat')
-  f.change({ states: [named, terminal, website] })
+  f.change({ states: [chat, terminal, website] })
   f.adapter.detach()
   assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Saved conversation', 'Terminal', 'Website'])
 
   f.change({ states: [
-    { ...named, url: 'radius://chat/?id=second' },
+    { ...chat, url: 'radius://chat/?id=second' },
     { ...terminal, metadata: { radius: { tab: { titleOverride: 'Saved terminal' } } } },
     website,
   ] })
@@ -145,7 +150,7 @@ test('AppKit resolves saved chat labels and uses only current live terminal pres
   f.adapter.dispose(); f.session.dispose()
 })
 
-function setup(result: unknown = { closed: false }, clearCapability = false) {
+function setup(result: unknown = { closed: false }, clearCapability = false, chrome: () => WindowPresentation = () => presentation) {
   let model: BrowserWindowModel = { revision: 1, layoutRevision: 1, ids: [11, 22], activeTabId: 11,
     states: [{ id: 11, title: 'One', url: 'https://one.test', loading: true }, { id: 22, title: 'Two' }], groups: [],
     layout: { slots: [{ id: 'slot', root: { kind: 'leaf', id: 'cell', tabId: 11 } }], activeSlotId: 'slot', focusedCellId: 'cell' } }
@@ -194,7 +199,7 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
     hide: () => { hides++; return true },
     acknowledge: result => { replies.push(result); return true }, forward: intent => { forwarded.push(intent) },
     showTabMenu: request => { menus.push(request); return menuResult },
-  }, () => presentation)
+  }, chrome)
   adapter.start()
   return { session, adapter, states, commands, replies, forwarded, menus, shows: () => shows, hides: () => hides,
     resize(phase: 'begin' | 'update' | 'commit' | 'cancel', sequence: number, sizes: number[],

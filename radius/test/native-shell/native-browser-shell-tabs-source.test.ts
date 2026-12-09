@@ -7,8 +7,6 @@ import {
   type NativeBrowserShellTabsSourceSnapshot,
 } from '../../src/renderer/features/native-shell/native-browser-shell-tabs-source.ts'
 import { buildRadiusCoreChatPageUrl } from '../../src/shared/chat/chat-url.ts'
-import { buildRadiusCoreExtensionSurfaceUrl } from '../../src/shared/radius-core-surfaces/index.ts'
-import { metadataWithOwnedTabTitle, tabOwnedTitleSource } from '../../src/shared/tabs/tab-owned-title.ts'
 
 function contextValue(
   overrides: Partial<NativeBrowserShellTabsSourceSnapshot> = {},
@@ -405,50 +403,6 @@ test('native tabs source follows semantic display metadata without a React proje
   assert.equal(source.getSnapshot().tabs[0]?.faviconStatus, 'done')
   assert.equal(source.getSnapshot().tabs[0]?.hoverPreviewText, 'Completed answer')
 })
-
-for (const surface of ['chat', 'terminal'] as const) {
-  for (const override of [null, 'My explicit name']) {
-    test(`${surface} title retains its authority binding across URL aliases (override=${override})`, () => {
-      const url = buildRadiusCoreExtensionSurfaceUrl(surface, { query: { id: 'chat-1' } })!
-      assert.match(url, /^chrome-extension:/)
-      const baseMetadata = { radius: { tab: { titleOverride: override } } }
-      const owned = tabOwnedTitleSource(url, baseMetadata)
-      const metadata = owned
-        ? metadataWithOwnedTabTitle(baseMetadata, owned.key, 'Saved authoritative title')
-        : baseMetadata
-      const liveTitle = surface === 'chat' ? 'Stale renderer title' : 'Active terminal title'
-      const state = { id: 1, title: 'Stale page title', url, metadata }
-      const handle = { id: 1 }
-      const source = new NativeBrowserShellTabsSource(contextValue())
-      source.bindAuthority({
-        workspaceModel: {
-          getSnapshot: () => ({
-            workspaceRevision: 1, nativeRevision: 1, nativeLayoutRevision: 1,
-            orderedTabIds: [1], displayTabIds: [1], statesById: new Map([[1, state]]),
-            activeTabId: 1, groups: [], sections: [], cause: null,
-            splits: {
-              slots: [{ id: 'slot-1', root: { kind: 'leaf', id: 'cell-1', tabId: 1 } }],
-              activeSlotId: 'slot-1', focusedCellId: 'cell-1',
-            },
-          }),
-          subscribe: () => () => {},
-        },
-        tabManager: {
-          getSnapshot: () => ({ tabs: [handle], observedStates: new Map([[handle, state]]) }),
-          subscribe: () => () => {},
-        },
-        displayMetadata: {
-          getSnapshot: () => ({ 1: { displayTitle: liveTitle, displayTitleSource: surface } }),
-          subscribe: () => () => {},
-        },
-      } as unknown as Parameters<NativeBrowserShellTabsSource['bindAuthority']>[0])
-      const tab = source.getSnapshot().tabs[0]!
-      assert.match(tab.url, new RegExp(`^radius://${surface}/`))
-      assert.equal(tab.displayTitle, override ?? (surface === 'chat' ? 'Saved authoritative title' : liveTitle))
-      assert.equal(tab.displayTitleSource, override ? 'user' : surface)
-    })
-  }
-}
 
 test('native tabs source preserves every changing presentation field and metadata', () => {
   const initialTab = {

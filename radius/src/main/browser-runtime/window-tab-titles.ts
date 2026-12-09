@@ -1,106 +1,130 @@
 import type { BrowserWindowModel } from '@inspector/browser-runtime'
 import type { BrowserShellChatConversationIndexEntry } from '@shared/chat/history-contracts'
-import { chatRestoreMetadataFromNativeMetadata } from '@shared/tabs/chat-restore-metadata'
-import { metadataWithOwnedTabTitle, tabOwnedTitleFromMetadata, tabOwnedTitleSource } from '@shared/tabs/tab-owned-title'
+import { chatTabTitleSource } from '@shared/tabs/chat-tab-title-source'
+
+type Tab = BrowserWindowModel['states'][number]
+type Conversation = BrowserShellChatConversationIndexEntry
+type Profile = { id: string; private: boolean }
+type ResolvedTitle = { key: string; title: string }
 
 export interface WindowTabTitlePort {
   read(): BrowserWindowModel
   observe(changed: () => void): () => void
-  profile(): { id: string; private: boolean }
+  profile(): Profile
   authorized(): boolean
-  lookupConversation(id: string): Promise<BrowserShellChatConversationIndexEntry | null>
+  lookupConversation(id: string): Promise<Conversation | null>
   observeConversations(changed: (ids: readonly string[]) => void): () => void
-  commit(plan: { expectedRevision: number; operations: Record<string, unknown>[] }): { success: boolean; error: string }
+  changed(): void
 }
 
-/** Window-owned application labels. Native metadata carries the derived
- * observation to every adapter; explicit titleOverride remains untouched.
- * Never materializes a tab or loads a transcript/agent to resolve a label. */
+/** Resolve saved chat labels for native presentation without mutating the tab model. */
 export class WindowTabTitleService {
   private disposed = false
   private off: Array<() => void> = []
-  private labels = new Map<string, Promise<BrowserShellChatConversationIndexEntry | null>>()
+  private labels = new Map<string, Promise<Conversation | null>>()
+  private titles = new Map<number, ResolvedTitle>()
+  private profileId: string | null = null
   private generation = 0
   private pending: Promise<void> | null = null
   private dirty = false
-  private conversations = new Set<string>()
+
   constructor(private readonly port: WindowTabTitlePort, private readonly report: (error: unknown) => void = console.error) {}
 
   start(): void {
     if (this.disposed || this.off.length) return
-    this.off = [this.port.observe(() => { void this.refresh() }),
+    this.off = [
+      this.port.observe(() => { void this.refresh() }),
       this.port.observeConversations(ids => {
-        if (!ids.some(id => this.conversations.has(id))) return
-        for (const id of ids) this.labels.delete(id)
+        const invalidated = ids.map(id => this.labels.delete(id)).some(Boolean)
+        if (!invalidated) return
         this.generation++
         void this.refresh()
-      })]
+      }),
+    ]
+  }
+
+  title(tab: Tab): string | null {
+    const profile = this.port.profile()
+    if (this.disposed || !this.port.authorized() || profile.private || this.profileId !== profile.id) return null
+    const title = this.titles.get(tab.id)
+    return title && title.key === chatTabTitleSource(tab.url, tab.metadata)?.key ? title.title : null
   }
 
   refresh(): Promise<void> {
-    if (this.disposed || !this.port.authorized()) { this.labels.clear(); this.generation++; return Promise.resolve() }
+    if (this.disposed) return Promise.resolve()
+    const profile = this.port.profile()
+    const profileId = this.port.authorized() && !profile.private ? profile.id : null
+    if (this.profileId !== profileId) {
+      this.profileId = profileId
+      this.generation++
+      this.labels.clear()
+      if (this.titles.size) {
+        this.titles.clear()
+        this.port.changed()
+      }
+    }
+    if (profileId === null) return Promise.resolve()
     this.dirty = true
     if (this.pending) return this.pending
     this.pending = Promise.resolve().then(async () => {
-      while (this.dirty && !this.disposed && this.port.authorized()) {
+      while (this.dirty && !this.disposed && this.profileId !== null) {
         this.dirty = false
-        try { await this.resolve() } catch (error) { this.report(error) }
+        try { await this.resolve(this.profileId) } catch (error) { this.report(error) }
       }
     }).finally(() => { this.pending = null })
     return this.pending
   }
 
-  private async resolve(): Promise<void> {
-    const profile = this.port.profile(), generation = this.generation
-    const states = this.port.read().states
-    const conversations = this.conversations = new Set(states.flatMap(tab => {
-      const source = tabOwnedTitleSource(tab.url, tab.metadata)
-      return source?.conversationId ? [source.conversationId] : []
-    }))
-    for (const id of this.labels.keys()) if (!conversations.has(id)) this.labels.delete(id)
-    const resolved = await Promise.all(states.map(async tab => {
-      const source = tabOwnedTitleSource(tab.url, tab.metadata)
-      if (!source) return null
-      let title = source.defaultTitle
-      if (source.conversationId && !profile.private) {
-        const conversationId = source.conversationId
-        let lookup = this.labels.get(conversationId)
-        if (!lookup) {
-          lookup = this.port.lookupConversation(conversationId)
-          this.labels.set(conversationId, lookup)
-          void lookup.catch(() => { if (this.labels.get(conversationId) === lookup) this.labels.delete(conversationId) })
-        }
-        let entry: BrowserShellChatConversationIndexEntry | null
-        try { entry = await lookup } catch (error) { this.report(error); return null }
-        const binding = chatRestoreMetadataFromNativeMetadata(tab.metadata)
-        if (entry && (!entry.profileId || entry.profileId === profile.id)
-          && (!binding?.profileId || binding.profileId === profile.id)
-          && (!binding?.scopeId || binding.scopeId === entry.scopeId)
-          && (entry.profileId || !entry.scopeId.startsWith('no-project:') || entry.scopeId.startsWith(`no-project:${profile.id}:`))) {
-          title = entry.label.trim().slice(0, 4096) || 'New Chat'
-        }
-      }
-      return { id: tab.id, key: source.key, title }
-    }))
-    if (this.disposed || !this.port.authorized() || generation !== this.generation
-      || JSON.stringify(profile) !== JSON.stringify(this.port.profile())) return
-    const current = this.port.read()
-    const operations = resolved.flatMap(value => {
-      if (!value) return []
-      const tab = current.states.find(tab => tab.id === value.id)
-      if (!tab || tabOwnedTitleSource(tab.url, tab.metadata)?.key !== value.key
-        || tabOwnedTitleFromMetadata(tab.url, tab.metadata) === value.title) return []
-      return [{ type: 'setTabMetadata', wcId: tab.id, metadata: metadataWithOwnedTabTitle(tab.metadata, value.key, value.title) }]
+  private async resolve(profileId: string): Promise<void> {
+    const generation = this.generation
+    const chats = this.port.read().states.flatMap(tab => {
+      const source = chatTabTitleSource(tab.url, tab.metadata)
+      return source?.conversationId && (!source.profileId || source.profileId === profileId)
+        ? [{ id: tab.id, ...source, conversationId: source.conversationId }] : []
     })
-    if (!operations.length) return
-    const result = this.port.commit({ expectedRevision: current.revision, operations })
-    if (!result.success) throw Error(result.error || 'Native tab title publication was rejected')
+    const conversations = new Set(chats.map(chat => chat.conversationId))
+    for (const id of this.labels.keys()) if (!conversations.has(id)) this.labels.delete(id)
+
+    const results = await Promise.all(chats.map(async chat => {
+      let lookup = this.labels.get(chat.conversationId)
+      if (!lookup) {
+        lookup = this.port.lookupConversation(chat.conversationId)
+        this.labels.set(chat.conversationId, lookup)
+      }
+      try {
+        const entry = await lookup
+        if (!entry || (chat.scopeId && chat.scopeId !== entry.scopeId)) return null
+        const ownsEntry = entry.profileId
+          ? entry.profileId === profileId
+          : entry.scopeId.startsWith('no-project:')
+            ? entry.scopeId.startsWith(`no-project:${profileId}:`)
+            : chat.profileId === profileId && chat.scopeId === entry.scopeId
+        const title = ownsEntry ? entry.label.trim().slice(0, 1_000) : ''
+        return title ? [chat.id, { key: chat.key, title }] as const : null
+      } catch (error) {
+        if (this.labels.get(chat.conversationId) === lookup) this.labels.delete(chat.conversationId)
+        this.report(error)
+        return null
+      }
+    }))
+    const profile = this.port.profile()
+    if (this.disposed || !this.port.authorized() || profile.private || profile.id !== profileId
+      || this.generation !== generation) return
+
+    const titles = new Map(results.filter(result => result !== null))
+    const changed = titles.size !== this.titles.size || [...titles].some(([id, title]) => {
+      const before = this.titles.get(id)
+      return before?.key !== title.key || before?.title !== title.title
+    })
+    this.titles = titles
+    if (changed) this.port.changed()
   }
 
   dispose(): void {
-    this.disposed = true; this.generation++
+    this.disposed = true
     for (const off of this.off) off()
-    this.off = []; this.labels.clear()
-    this.conversations.clear()
+    this.off = []
+    this.labels.clear()
+    this.titles.clear()
   }
 }
