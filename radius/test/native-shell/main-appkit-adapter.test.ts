@@ -130,7 +130,11 @@ test('AppKit resolves saved chat labels and uses only current live terminal pres
   f.adapter.refresh()
   assert.deepEqual(f.session.getSnapshot().model, before)
   assert.equal('chatTitle' in f.states.at(-1)!, false)
-  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Saved conversation', 'Build log', 'Website'])
+  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Named conversation', 'Build log', 'Website'])
+
+  const placeholder = { ...renderer.tabs[0], title: 'Chat not found' }
+  assert.equal(f.adapter.present({ ...renderer, tabs: [placeholder, ...renderer.tabs.slice(1)] }), true)
+  assert.equal(f.states.at(-1)!.tabs[0].title, 'Saved conversation')
   const terminalDock = { ...renderer.tabs[0], title: 'Running build', terminalTitleActive: true as const }
   assert.equal(f.adapter.present({ ...renderer, tabs: [terminalDock, ...renderer.tabs.slice(1)] }), true)
   assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Running build', 'Build log', 'Website'])

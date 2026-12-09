@@ -1,5 +1,6 @@
 import { parseSubagentPageUrl } from '../chat/chat-url'
 import { parseRadiusCoreSurfaceUrl } from '../radius-core-surfaces'
+import { DEFAULT_CHAT_CHROME_TITLE } from './browser-tab-title'
 import { chatRestoreMetadataFromNativeMetadata } from './chat-restore-metadata'
 
 export function chatTabTitleSource(url: string | undefined, metadata: unknown) {
@@ -13,7 +14,7 @@ export function chatTabTitleSource(url: string | undefined, metadata: unknown) {
     conversationId,
     profileId: binding?.profileId,
     scopeId: binding?.scopeId,
-    defaultTitle: subagent ? (subagent.threadId ? `Subagent — ${subagent.name}` : 'Subagents') : 'New Chat',
+    defaultTitle: subagent ? (subagent.threadId ? `Subagent — ${subagent.name}` : 'Subagents') : DEFAULT_CHAT_CHROME_TITLE,
     key: JSON.stringify([url, conversationId, binding?.profileId, binding?.scopeId]),
   }
 }

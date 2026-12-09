@@ -19,7 +19,7 @@ export interface RadiusWindowPolicy extends WindowSessionPolicy {
   authorize(): Promise<boolean>
   authorizationChanged?(authorized: boolean): void
   presentation(): WindowPresentation
-  titleProfile?(): { id: string; private: boolean }
+  titleProfile?(): { id: string; private: boolean } | null
   nativeChrome: boolean
   /** Radius policy for a fresh browser window, not generic runtime behavior. */
   initializeEmptyWindow?: boolean
@@ -259,6 +259,7 @@ export class RadiusWindowRuntime {
     this.rejectClosed(new Error('Browser window is closed'))
     this.generation++
     this.authorized = false
+    this.titles?.dispose()
     this.notifyAuthorization()
     this.host.removeListener('did-start-navigation', this.navigation)
     this.host.removeListener('render-process-gone', this.detached)
@@ -266,7 +267,6 @@ export class RadiusWindowRuntime {
     this.offClosed()
     this.favicons.dispose()
     this.terminal.dispose()
-    this.titles?.dispose()
     this.adapter?.dispose()
     this.session.dispose()
   }

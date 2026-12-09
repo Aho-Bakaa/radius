@@ -10,7 +10,7 @@ type ResolvedTitle = { key: string; title: string }
 export interface WindowTabTitlePort {
   read(): BrowserWindowModel
   observe(changed: () => void): () => void
-  profile(): Profile
+  profile(): Profile | null
   authorized(): boolean
   lookupConversation(id: string): Promise<Conversation | null>
   observeConversations(changed: (ids: readonly string[]) => void): () => void
@@ -44,16 +44,17 @@ export class WindowTabTitleService {
   }
 
   title(tab: Tab): string | null {
-    const profile = this.port.profile()
-    if (this.disposed || !this.port.authorized() || profile.private || this.profileId !== profile.id) return null
     const title = this.titles.get(tab.id)
-    return title && title.key === chatTabTitleSource(tab.url, tab.metadata)?.key ? title.title : null
+    if (!title || this.disposed || !this.port.authorized()) return null
+    const profile = this.port.profile()
+    if (!profile || profile.private || this.profileId !== profile.id) return null
+    return title.key === chatTabTitleSource(tab.url, tab.metadata)?.key ? title.title : null
   }
 
   refresh(): Promise<void> {
     if (this.disposed) return Promise.resolve()
-    const profile = this.port.profile()
-    const profileId = this.port.authorized() && !profile.private ? profile.id : null
+    const profile = this.port.authorized() ? this.port.profile() : null
+    const profileId = profile && !profile.private ? profile.id : null
     if (this.profileId !== profileId) {
       this.profileId = profileId
       this.generation++
@@ -107,9 +108,9 @@ export class WindowTabTitleService {
         return null
       }
     }))
+    if (this.disposed || !this.port.authorized() || this.generation !== generation) return
     const profile = this.port.profile()
-    if (this.disposed || !this.port.authorized() || profile.private || profile.id !== profileId
-      || this.generation !== generation) return
+    if (!profile || profile.private || profile.id !== profileId) return
 
     const titles = new Map(results.filter(result => result !== null))
     const changed = titles.size !== this.titles.size || [...titles].some(([id, title]) => {

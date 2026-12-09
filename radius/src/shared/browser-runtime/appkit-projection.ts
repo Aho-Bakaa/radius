@@ -6,6 +6,7 @@ import { tabGroupProjectContext } from '../tabs/tab-project-context'
 import { buildSidebarGroupSectionMap } from '../tabs/sidebar-sections'
 import { getBrowserTabFaviconsForUrl, getTerminalPageFaviconDataUri } from '../tabs/page-favicon'
 import { chatTabTitleSource } from '../tabs/chat-tab-title-source'
+import { CHAT_NOT_FOUND_CHROME_TITLE, DEFAULT_CHAT_CHROME_TITLE } from '../tabs/browser-tab-title'
 import { toUserFacingInternalPageUrl } from '../internal-pages/urls'
 import { parseRadiusCoreSurfaceUrl } from '../radius-core-surfaces'
 import {
@@ -135,7 +136,9 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
         && extra.url === toUserFacingInternalPageUrl(tab?.url) ? extra.title.trim() || null : null
       const terminalTitle = surface === 'terminal' || extra?.terminalTitleActive ? rendererTitle : null
       const savedTitle = tab && surface === 'chat' ? chatTitle?.(tab) : null
-      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? terminalTitle ?? savedTitle
+      const liveChatTitle = surface === 'chat' && rendererTitle !== DEFAULT_CHAT_CHROME_TITLE
+        && rendererTitle !== CHAT_NOT_FOUND_CHROME_TITLE ? rendererTitle : null
+      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? terminalTitle ?? liveChatTitle ?? savedTitle
         ?? rendererTitle ?? (chatTabTitleSource(tab?.url, tab?.metadata)?.defaultTitle || tab?.title || tab?.url || 'New Tab')
       const theme = presentation.dark ? 'dark' : 'light'
       const image = favicons?.get(tabId)

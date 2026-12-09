@@ -25,6 +25,7 @@ function fixture(states: Tab[] = [chat()], lookup: WindowTabTitlePort['lookupCon
     layout: { slots: [], activeSlotId: null, focusedCellId: null } }
   let allowed = true
   let profile = { id: 'owned', private: false }
+  let profileAvailable = true
   let notifyNative = () => {}
   let notifyLabels = (_ids: readonly string[]) => {}
   let updates = 0
@@ -33,7 +34,10 @@ function fixture(states: Tab[] = [chat()], lookup: WindowTabTitlePort['lookupCon
   const service = new WindowTabTitleService({
     read: () => model,
     observe: listener => { notifyNative = listener; listener(); return () => { notifyNative = () => {} } },
-    profile: () => profile,
+    profile: () => {
+      if (!profileAvailable) throw new Error('Browser window was destroyed')
+      return profile
+    },
     authorized: () => allowed,
     lookupConversation: id => { calls.push(id); return lookup(id) },
     observeConversations: listener => { notifyLabels = listener; return () => { notifyLabels = () => {} } },
@@ -50,6 +54,7 @@ function fixture(states: Tab[] = [chat()], lookup: WindowTabTitlePort['lookupCon
       notifyNative()
     },
     setProfile: (next: typeof profile) => { profile = next },
+    destroyProfile: () => { profileAvailable = false },
     setAuthorized: (next: boolean) => { allowed = next; return service.refresh() },
     rename: (ids: string[]) => { notifyLabels(ids); return service.refresh() },
   }
@@ -155,4 +160,16 @@ test('subagent routes keep their own labels and skip parent conversation lookup'
   await f.service.refresh()
   assert.deepEqual(f.calls, [])
   assert.equal(f.title(), null)
+})
+
+test('revoking and disposing a closed window never reads its destroyed profile', async () => {
+  const f = fixture()
+  await f.service.refresh()
+  assert.equal(f.title(), 'Saved chat')
+  f.destroyProfile()
+  await f.setAuthorized(false)
+  assert.equal(f.title(), null)
+  f.service.dispose()
+  await f.service.refresh()
+  assert.deepEqual(f.errors, [])
 })
