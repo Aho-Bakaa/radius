@@ -167,6 +167,7 @@ test('projection-index: section extras preserve state order, duplicate membershi
 
 test('projection-index: null and undefined optional values retain first-match and property-presence semantics', () => {
   const model = fixture()
+  model.states[0] = { ...model.states[0], title: 'Two', url: 'https://two.test/' }
   const stale = linear.projectAppKitWindow(model, presentation, 1)
   stale.tabGroups[1].nameLoading = undefined
   stale.tabGroups[1].nameGeneration = undefined
