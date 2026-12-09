@@ -45,9 +45,10 @@ test('native background open owns policy before atomic grouping and retains nati
   assert.deepEqual([...f.ownership.ownedTabIds()], [3])
   assert.deepEqual(f.commands, [{ type: 'open', url: 'https://agent.test/', active: false }])
   assert.equal(f.transactions.length, 1)
-  const transaction = f.transactions[0] as { operations: Array<{ wcIds: number[]; title: string; metadata: unknown }> }
+  const transaction = f.transactions[0] as { operations: Array<{ wcIds: number[]; title: string; collapsed: boolean; metadata: unknown }> }
   assert.deepEqual(transaction.operations[0].wcIds, [3])
   assert.equal(transaction.operations[0].title, 'Task A')
+  assert.equal(transaction.operations[0].collapsed, false, 'new agent groups expose background work')
   assert.equal(JSON.stringify(transaction).includes('owner'), false, 'owner/lease secrets are not native metadata')
 })
 
@@ -193,4 +194,25 @@ test('releasing an ungrouped borrowed tab clears only its policy and does not cl
   assert.equal(f.ownership.get(2), undefined)
   assert.deepEqual(f.commands, [])
   assert.deepEqual(f.transactions, [])
+})
+
+test('opening in an existing agent group preserves collapse choice and clears lifecycle chrome', async () => {
+  const f = fixture()
+  f.model.groups = [{ id: 7, title: 'Research', collapsed: true,
+    metadataJson: JSON.stringify({ radius: { group: { kind: 'agent', pinned: false } } }) }]
+  assert.equal((await f.run({ kind: 'open', groupTitle: 'Research' } as AgentTabsCommand)).ok, true)
+  assert.deepEqual(f.transactions, [{ expectedRevision: 0,
+    operations: [{ type: 'groupTabs', wcIds: [3], groupId: 7 }] }])
+  assert.equal(f.model.groups[0].collapsed, true)
+  assert.equal(f.ownership.activeOwnership(3), 'owned')
+  assert.equal((await f.run({ kind: 'setControlState', state: 'stale' } as AgentTabsCommand)).ok, true)
+  assert.equal(f.ownership.activeOwnership(3), undefined)
+  assert.deepEqual([...f.ownership.ownedTabIds()], [3], 'stale owned tabs still stay out of persistence')
+  assert.equal((await f.run({ kind: 'setControlState', state: 'active' } as AgentTabsCommand)).ok, true)
+  assert.equal(f.ownership.activeOwnership(3), 'owned')
+  assert.equal((await f.run({ kind: 'releaseOwner' })).ok, true)
+  assert.equal(f.ownership.activeOwnership(3), undefined)
+  assert.equal(f.ownership.ownership(3), null)
+  assert.deepEqual(f.model.ids, [1, 2, 3])
+  assert.equal(f.commands.some(command => command.type === 'close'), false)
 })

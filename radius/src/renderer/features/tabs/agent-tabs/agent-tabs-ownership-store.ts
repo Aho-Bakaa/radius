@@ -24,6 +24,10 @@ export class AgentTabsOwnershipProjection {
     return lease ? `${lease.requestId}:${lease.turnId}` : undefined
   }
   ownership(tabId: number) { return this.get(tabId)?.ownership ?? null }
+  /** Main computes active ownership; the aggregate record also includes stale owners. */
+  activeOwnership(tabId: number) {
+    return this.snapshot.tabs.find(tab => tab.tabId === tabId)?.activeOwnership
+  }
   ownedTabIds(): Set<number> {
     return new Set(this.snapshot.tabs.filter(tab => tab.record.ownership === 'owned').map(tab => tab.tabId))
   }

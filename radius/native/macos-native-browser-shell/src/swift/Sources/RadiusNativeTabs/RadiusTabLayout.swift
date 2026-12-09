@@ -19,6 +19,11 @@ public struct RadiusTabSegmentPresentation: Equatable, Identifiable, Sendable {
   public let muted: Bool
   public let favicons: [String]
   public let faviconStatus: RadiusNativeTabFaviconStatus?
+  public let agentOwnership: RadiusNativeAgentTabOwnership?
+
+  var accessibilityTitle: String {
+    agentOwnership.map { "\(title), \($0.label)" } ?? title
+  }
 
   public init(
     id: String,
@@ -29,7 +34,8 @@ public struct RadiusTabSegmentPresentation: Equatable, Identifiable, Sendable {
     audible: Bool,
     muted: Bool,
     favicons: [String],
-    faviconStatus: RadiusNativeTabFaviconStatus? = nil
+    faviconStatus: RadiusNativeTabFaviconStatus? = nil,
+    agentOwnership: RadiusNativeAgentTabOwnership? = nil
   ) {
     self.id = id
     self.tabId = tabId
@@ -40,6 +46,7 @@ public struct RadiusTabSegmentPresentation: Equatable, Identifiable, Sendable {
     self.muted = muted
     self.favicons = favicons
     self.faviconStatus = faviconStatus
+    self.agentOwnership = agentOwnership
   }
 }
 
@@ -53,17 +60,20 @@ public struct RadiusTabPresentationItem: Equatable, Identifiable, Sendable {
   public let pinned: Bool
   public let collapsed: Bool
   public let segments: [RadiusTabSegmentPresentation]
+  public let agentOwnership: RadiusNativeAgentTabOwnership?
   public let groupFaviconPreview: RadiusNativeGroupFaviconPreview
   public let frame: CGRect
 
   var isPinnedSplit: Bool { kind == .pinnedTab && tabIds.count > 1 }
   var accessibilityTitle: String {
-    isPinnedSplit ? "Split View, \(tabIds.count) panes, \(title)" : title
+    let base = isPinnedSplit ? "Split View, \(tabIds.count) panes, \(title)" : title
+    return agentOwnership.map { "\(base), \($0.label)" } ?? base
   }
 
   func withID(_ id: String) -> Self {
     .init(id: id, kind: kind, tabIds: tabIds, groupId: groupId, title: title,
       active: active, pinned: pinned, collapsed: collapsed, segments: segments,
+      agentOwnership: agentOwnership,
       groupFaviconPreview: groupFaviconPreview, frame: frame)
   }
 
@@ -77,6 +87,7 @@ public struct RadiusTabPresentationItem: Equatable, Identifiable, Sendable {
       title: remainingSegments.map(\.title).joined(separator: " · "),
       active: remainingSegments.contains(where: \.active), pinned: pinned,
       collapsed: collapsed, segments: remaining.count > 1 ? remainingSegments : [],
+      agentOwnership: .combined(remainingSegments.map(\.agentOwnership)),
       groupFaviconPreview: groupFaviconPreview, frame: frame)
   }
 
@@ -88,6 +99,7 @@ public struct RadiusTabPresentationItem: Equatable, Identifiable, Sendable {
       && groupId == other.groupId && title == other.title && active == other.active
       && pinned == other.pinned && collapsed == other.collapsed
       && segments == other.segments && groupFaviconPreview == other.groupFaviconPreview
+      && agentOwnership == other.agentOwnership
   }
 
   public init(
@@ -100,6 +112,7 @@ public struct RadiusTabPresentationItem: Equatable, Identifiable, Sendable {
     pinned: Bool,
     collapsed: Bool,
     segments: [RadiusTabSegmentPresentation] = [],
+    agentOwnership: RadiusNativeAgentTabOwnership? = nil,
     groupFaviconPreview: RadiusNativeGroupFaviconPreview = .init(),
     frame: CGRect
   ) {
@@ -112,6 +125,7 @@ public struct RadiusTabPresentationItem: Equatable, Identifiable, Sendable {
     self.pinned = pinned
     self.collapsed = collapsed
     self.segments = segments
+    self.agentOwnership = agentOwnership
     self.groupFaviconPreview = groupFaviconPreview
     self.frame = frame
   }
@@ -371,6 +385,7 @@ public enum RadiusTabLayoutEngine {
             active: ids.contains(state.activeTabId ?? -1),
             pinned: true,
             collapsed: false,
+            agentOwnership: .combined(ids.map { tabsById[$0]?.agentOwnership }),
             frame: frame
           ))
         }
@@ -496,9 +511,11 @@ public enum RadiusTabLayoutEngine {
               audible: segmentTab.audible,
               muted: segmentTab.muted,
               favicons: segmentTab.favicons,
-              faviconStatus: segmentTab.faviconStatus
+              faviconStatus: segmentTab.faviconStatus,
+              agentOwnership: segmentTab.agentOwnership
             )
           } ?? [],
+        agentOwnership: .combined(descriptor.tabIds.map { tabsById[$0]?.agentOwnership }),
         frame: frame
       )
     })

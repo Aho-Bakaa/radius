@@ -19,10 +19,47 @@ enum RadiusNativeChatActivityMotion {
   }
 }
 
+/// Shared by single favicons and stacked splits; the row owns accessibility
+/// and input, while this glyph preserves the site's icon and loading ring.
+private final class RadiusNativeAgentTabBadgeView: NSImageView {
+  var ownership: RadiusNativeAgentTabOwnership? {
+    didSet {
+      isHidden = ownership == nil
+      toolTip = ownership?.label
+    }
+  }
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+    imageScaling = .scaleProportionallyDown
+    contentTintColor = .labelColor
+    wantsLayer = true
+    layer?.cornerRadius = 3
+    isHidden = true
+    setAccessibilityElement(false)
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+  func updateAppearance(dark: Bool) {
+    contentTintColor = dark ? .white : NSColor(srgbRed: 34/255, green: 32/255, blue: 26/255, alpha: 1)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    layer?.backgroundColor = (dark ? NSColor.black : NSColor.white).cgColor
+    CATransaction.commit()
+  }
+}
+
 /// Browser navigation is contained in the favicon slot. Chat activity remains
 /// a separate trailing affordance in RadiusNativeChatActivityView.
 final class RadiusNativeTabFaviconView: NSView {
   private let imageView = NSImageView()
+  private let agentBadge = RadiusNativeAgentTabBadgeView(frame: .zero)
+  var agentOwnership: RadiusNativeAgentTabOwnership? {
+    didSet { agentBadge.ownership = agentOwnership }
+  }
+  var hasAgentBadge: Bool { !agentBadge.isHidden }
   private let imageMask = CAShapeLayer()
   private let ringContainer = CALayer()
   private let ring = CAShapeLayer()
@@ -60,6 +97,7 @@ final class RadiusNativeTabFaviconView: NSView {
     ring.name = "radius.favicon.loading-ring"
     ringContainer.addSublayer(ring)
     layer?.addSublayer(ringContainer)
+    addSubview(agentBadge)
     imageView.setAccessibilityElement(false)
     setAccessibilityElement(false)
     NSWorkspace.shared.notificationCenter.addObserver(self,
@@ -79,6 +117,7 @@ final class RadiusNativeTabFaviconView: NSView {
     CATransaction.setDisableActions(true)
     imageView.layer?.transform = CATransform3DIdentity
     imageView.frame = bounds
+    agentBadge.frame = CGRect(x: max(0, bounds.maxX - 8), y: max(0, bounds.maxY - 8), width: 12, height: 12)
     // Preserve the native favicon silhouette, including imported icons.
     imageView.layer?.cornerRadius = RadiusNativeFaviconFallbackResolver.resolve(
       active: false, dark: false, containerSize: min(bounds.width, bounds.height)).cornerRadius
@@ -128,6 +167,7 @@ final class RadiusNativeTabFaviconView: NSView {
   /// appearance independent of loading, clipping, Reduced Motion and phase.
   func updateAppearance(dark: Bool) {
     let color = dark ? NSColor.white : NSColor(srgbRed: 34/255, green: 32/255, blue: 26/255, alpha: 1)
+    agentBadge.updateAppearance(dark: dark)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     ring.strokeColor = color.withAlphaComponent(0.5).cgColor
@@ -204,10 +244,32 @@ final class RadiusNativeSplitFaviconStackView: NSView {
   private var darkFills: [NSColor] = []
   private var dark = false
   private var frontTabId: Int?
+  private let agentBadge = RadiusNativeAgentTabBadgeView(frame: .zero)
+  var hasAgentBadge: Bool { !agentBadge.isHidden }
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    addSubview(agentBadge)
+    setAccessibilityElement(false)
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func layout() {
+    super.layout()
+    // This view is unflipped. Keep the lower trailing badge inside the stack
+    // bounds so both compact pinned tiles and drag copies retain the glyph.
+    agentBadge.frame = CGRect(x: max(bounds.minX, bounds.maxX - 12),
+      y: bounds.minY, width: 12, height: 12)
+  }
 
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-  func apply(images: [NSImage], dark: Bool, frontTabId: Int?, reducedMotion: Bool) {
+  func apply(images: [NSImage], dark: Bool, frontTabId: Int?, reducedMotion: Bool,
+    agentOwnership: RadiusNativeAgentTabOwnership? = nil) {
+    // Ownership can change without replacing either favicon or changing focus.
+    // Apply it before the image fast path, including nil on release/reuse.
+    agentBadge.ownership = agentOwnership
+    agentBadge.updateAppearance(dark: dark)
     let imagesChanged = self.images != images
     let frontChanged = self.frontTabId != nil && self.frontTabId != frontTabId
     self.frontTabId = frontTabId

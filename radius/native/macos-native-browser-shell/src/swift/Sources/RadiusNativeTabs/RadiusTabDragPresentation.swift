@@ -54,6 +54,7 @@ public enum RadiusTabDragPresentationBuilder {
       pinned: source.pinned,
       collapsed: source.collapsed,
       segments: source.segments,
+      agentOwnership: source.agentOwnership,
       groupFaviconPreview: source.groupFaviconPreview,
       frame: source.frame
     )
@@ -81,6 +82,7 @@ public enum RadiusTabDragPresentationBuilder {
       pinned: source.pinned,
       collapsed: source.collapsed,
       segments: presentation.hiddenSegmentID == nil ? source.segments : [],
+      agentOwnership: source.agentOwnership,
       groupFaviconPreview: source.groupFaviconPreview,
       frame: source.frame
     )

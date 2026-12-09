@@ -73,7 +73,9 @@ test('owner-scoped stale state cannot clear another active agent owner', () => {
 
   store.set(10, { ownership: 'owned' }, 'owner-a')
   store.set(10, { ownership: 'borrowed' }, 'owner-b')
+  assert.equal(store.activeOwnership(10), 'owned')
   store.setOwnerControlState('owner-a', 'stale')
+  assert.equal(store.activeOwnership(10), 'borrowed')
 
   assert.deepEqual([...store.claimedTabIds()], [10])
   assert.deepEqual([...store.ownedTabIds()], [10])
@@ -81,6 +83,7 @@ test('owner-scoped stale state cannot clear another active agent owner', () => {
   assert.equal(store.get(10, 'owner-b')?.controlState, 'active')
 
   store.setOwnerControlState('owner-b', 'stale')
+  assert.equal(store.activeOwnership(10), undefined)
   assert.deepEqual([...store.claimedTabIds()], [])
   assert.deepEqual([...store.ownedTabIds()], [10])
 })
@@ -91,6 +94,7 @@ test('owner release and popup inheritance preserve unrelated ownership records',
   store.set(10, { ownership: 'owned' }, 'owner-a')
   store.set(10, { ownership: 'borrowed' }, 'owner-b')
   store.copyOwners(10, 20)
+  assert.equal(store.activeOwnership(20), 'owned')
   store.deleteOwner('owner-a')
 
   assert.equal(store.get(10, 'owner-a'), undefined)
@@ -98,6 +102,10 @@ test('owner release and popup inheritance preserve unrelated ownership records',
   assert.equal(store.get(10, 'owner-b')?.ownership, 'borrowed')
   assert.equal(store.get(20, 'owner-b')?.ownership, 'borrowed')
   assert.deepEqual([...store.claimedTabIds()], [10, 20])
+  assert.equal(store.activeOwnership(20), 'borrowed')
+  store.deleteOwner('owner-b')
+  assert.equal(store.activeOwnership(10), undefined)
+  assert.equal(store.activeOwnership(20), undefined)
 })
 
 test('turn registry cleanup leaves browser target lifetime to the session layer', async () => {

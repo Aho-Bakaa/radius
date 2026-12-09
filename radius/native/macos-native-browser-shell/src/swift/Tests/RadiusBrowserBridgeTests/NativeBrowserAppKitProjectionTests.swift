@@ -78,7 +78,7 @@ final class NativeBrowserAppKitProjectionTests: XCTestCase {
       shellId: "test", profileName: "Profile", spaceSwipeHaptics: false, accentColor: "#123456", dark: true, activeTabId: 999,
       tabs: [.init(tabId: 999, title: "invented", active: true),
              .init(tabId: 100, title: "old title", pinned: true, favicons: ["fixture-icon"],
-               faviconStatus: .streaming) ]))
+               faviconStatus: .streaming, agentOwnership: .owned) ]))
     XCTAssertEqual(state.nativeRevision, 9_007_199_254_740_999)
     XCTAssertEqual(state.nativeLayoutRevision, 28)
     XCTAssertEqual(state.tabs.map(\.tabId), [100, 101])
@@ -88,6 +88,8 @@ final class NativeBrowserAppKitProjectionTests: XCTestCase {
     XCTAssertEqual(state.tabs[0].favicons, ["fixture-icon"])
     XCTAssertEqual(state.tabs[0].faviconStatus, .streaming)
     XCTAssertNil(state.tabs[1].faviconStatus)
+    XCTAssertEqual(state.tabs[0].agentOwnership, .owned)
+    XCTAssertNil(state.tabs[1].agentOwnership)
     XCTAssertEqual(state.tabs[0].url, value.activeNavigation?.visibleURL)
     XCTAssertEqual(state.tabs[0].canGoBack, value.activeNavigation?.flags.contains(.backButtonEnabled))
     XCTAssertTrue(state.tabs[1].muted)

@@ -762,7 +762,7 @@ private final class RadiusNativeSplitSegmentView: RadiusNativeInteractiveView, R
     }
     return self
   }
-  override func accessibilityLabel() -> String? { segment.title }
+  override func accessibilityLabel() -> String? { segment.accessibilityTitle }
   override func isAccessibilityElement() -> Bool { !titleLabel.isEditing }
   override func accessibilityChildren() -> [Any]? {
     titleLabel.isEditing ? [titleLabel.renameField] : statusView.isHidden ? nil : [statusView]
@@ -915,10 +915,10 @@ private final class RadiusNativeSplitSegmentView: RadiusNativeInteractiveView, R
   private func updatePresentation() {
     debugPresentationUpdateCount += 1
     defer {
-      if let previous = lastAccessibilityTitle, previous != segment.title {
+      if let previous = lastAccessibilityTitle, previous != segment.accessibilityTitle {
         NSAccessibility.post(element: self, notification: .titleChanged)
       }
-      lastAccessibilityTitle = segment.title
+      lastAccessibilityTitle = segment.accessibilityTitle
       let childIDs = (accessibilityChildren() as? [NSView] ?? []).map(ObjectIdentifier.init)
       if let previous = lastAccessibilityChildIDs, previous != childIDs {
         NSAccessibility.post(element: self, notification: .layoutChanged)
@@ -931,7 +931,7 @@ private final class RadiusNativeSplitSegmentView: RadiusNativeInteractiveView, R
       segment.active
       ? visualStyle.activeText(dark: dark).nsColor
       : visualStyle.inactiveText(dark: dark).nsColor
-    setAccessibilityLabel(segment.title)
+    setAccessibilityLabel(segment.accessibilityTitle)
     setAccessibilityValue(segment.active ? "Selected" : nil)
     setAccessibilityIdentifier("radius.native-shell.tab.\(segment.tabId)")
 
@@ -952,6 +952,7 @@ private final class RadiusNativeSplitSegmentView: RadiusNativeInteractiveView, R
 
     iconView.setLoading(segment.loading, hasFavicon: favicon != nil,
       dark: dark, reducedMotion: reducedMotion)
+    iconView.agentOwnership = segment.agentOwnership
 
     statusView.update(muted: segment.muted, tabId: segment.tabId)
     statusView.configure(kind: .closeSplit, active: segment.active, dark: dark, profileTint: .clear,
@@ -1914,6 +1915,7 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
     iconView.setLoading(!showsFaviconStack && !isHeader && !isSpacer && !isEmpty && !isSplit && !item.isPinnedSplit
       && tab?.loading == true, hasFavicon: debugHasFaviconImage,
       dark: dark, reducedMotion: motionConfiguration.reducedMotion)
+    iconView.agentOwnership = item.agentOwnership
 
     if let tab { statusView.update(muted: tab.muted, tabId: tab.tabId) }
     shortcutHintView.number = (isPinnedTile || supportsClose) && !titleLabel.isEditing ? shortcutNumber : nil
@@ -1947,7 +1949,7 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
 
   private func updateFaviconStack() {
     guard showsFaviconStack else { return }
-    let stack = faviconStack ?? RadiusNativeSplitFaviconStackView()
+    let stack = faviconStack ?? RadiusNativeSplitFaviconStackView(frame: .zero)
     if faviconStack == nil {
       faviconStack = stack
       stack.wantsLayer = true
@@ -1959,7 +1961,7 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
           active: item.active, dark: dark, containerSize: 16, appearance: visualStyle))
     }
     stack.apply(images: images, dark: dark, frontTabId: tab?.tabId,
-      reducedMotion: motionConfiguration.reducedMotion)
+      reducedMotion: motionConfiguration.reducedMotion, agentOwnership: item.agentOwnership)
   }
 
   private func updateClosePresentation() {
@@ -3687,7 +3689,8 @@ final class RadiusNativeBrowserShellController: NSObject {
         let items = self.sidebarScene?.rows.map {
           RadiusTabPresentationItem(id: $0.id, kind: $0.kind, tabIds: $0.tabIds,
             groupId: $0.groupId, title: $0.title, active: $0.active, pinned: $0.pinned,
-            collapsed: $0.collapsed, segments: $0.segments, groupFaviconPreview: $0.groupFaviconPreview,
+            collapsed: $0.collapsed, segments: $0.segments, agentOwnership: $0.agentOwnership,
+            groupFaviconPreview: $0.groupFaviconPreview,
             frame: self.tabDocumentView.convert($0.frame, to: self.rootView))
         } ?? []
         return RadiusNativePaneSidebarGeometry(bounds: clip, items: items)
@@ -4572,7 +4575,8 @@ final class RadiusNativeBrowserShellController: NSObject {
       guard paneTearOutSources[session.id] == nil, let tab = state.tabs.first(where: { $0.tabId == tabID }) else { return }
       let item = RadiusTabPresentationItem(id: "pane-tearout-" + session.id, kind: .tab,
         tabIds: [tabID], groupId: nil, title: tab.title, active: true, pinned: false,
-        collapsed: false, frame: CGRect(x: 0, y: 0, width: min(240, frame.width), height: CGFloat(metrics.rowHeight)))
+        collapsed: false, agentOwnership: tab.agentOwnership,
+        frame: CGRect(x: 0, y: 0, width: min(240, frame.width), height: CGFloat(metrics.rowHeight)))
       let ghost = RadiusNativeTabRowView(item: item)
       configureDragGhost(ghost, item: item, tab: tab, group: nil)
       ghost.frame = item.frame
@@ -10268,6 +10272,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       pinned: item.pinned,
       collapsed: item.collapsed,
       segments: item.segments,
+      agentOwnership: item.agentOwnership,
       groupFaviconPreview: item.groupFaviconPreview,
       frame: frame
     )
@@ -10643,6 +10648,7 @@ final class RadiusNativeBrowserShellController: NSObject {
           pinned: candidate.pinned,
           collapsed: candidate.collapsed,
           segments: candidate.segments,
+          agentOwnership: candidate.agentOwnership,
           groupFaviconPreview: candidate.groupFaviconPreview,
           frame: rootView.convert(projectedFrame, to: candidateView.superview)
         )
@@ -11189,6 +11195,7 @@ final class RadiusNativeBrowserShellController: NSObject {
         pinned: item.pinned,
         collapsed: item.collapsed,
         segments: item.segments,
+        agentOwnership: item.agentOwnership,
         groupFaviconPreview: item.groupFaviconPreview,
         // The scene owns hit-test geometry. A row may still be animating from
         // a previous layout when the user presses; freezing that transient

@@ -1,4 +1,5 @@
 import type { BrowserTab } from '@renderer/features/tabs/runtime/browser-tab-model'
+import type { AgentTabOwnership } from '@shared/tabs/agent-tabs'
 import { getBrowserTabChromeTitle } from '@renderer/features/tabs/lib/browser-tab-title'
 import { resolveBrowserUpdatePresentation } from '@shared/updates/presentation'
 import type { TabGroup } from '@renderer/features/tabs/groups/tab-groups'
@@ -21,6 +22,7 @@ import {
 } from '@shared/native-shell/contracts'
 
 export interface NativeBrowserShellSnapshotInput {
+  agentOwnership?: ReadonlyMap<number, AgentTabOwnership>
   agentControlIds?: ReadonlyMap<number, string>
   activeTabId: number | null
   accentColor: string
@@ -174,6 +176,7 @@ export function selectNativeBrowserShellState(
       tabId: tab.tabId,
       title: getBrowserTabChromeTitle(tab),
       agentControlId: input.agentControlIds?.get(tab.tabId),
+      agentOwnership: input.agentOwnership?.get(tab.tabId),
       url: tab.url,
       active: tab.tabId === input.activeTabId,
       pinned: tab.pinned,

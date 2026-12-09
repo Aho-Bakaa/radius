@@ -39,7 +39,8 @@ export class AgentTabsOwnershipStore {
       .flatMap(tabId => {
         const record = this.get(tabId)
         return record ? [{ tabId, record: structuredClone(record),
-          activeControl: structuredClone(this.activeControl(tabId)) }] : []
+          activeControl: structuredClone(this.activeControl(tabId)),
+          activeOwnership: this.activeOwnership(tabId) }] : []
       }) }
   }
 
@@ -140,6 +141,14 @@ export class AgentTabsOwnershipStore {
     return this.get(tabId)?.ownership ?? null
   }
 
+  /** Public chrome metadata only; stale owners must not look actively in control. */
+  activeOwnership(tabId: number): AgentTabOwnership | undefined {
+    const active = [...(this.records.get(tabId)?.values() ?? [])]
+      .filter((record) => (record.controlState ?? 'active') === 'active')
+    if (active.some((record) => record.ownership === 'owned')) return 'owned'
+    return active.length > 0 ? 'borrowed' : undefined
+  }
+
   /** Tab ids of agent-OWNED tabs — excluded from session persistence. */
   ownedTabIds(): Set<number> {
     const owned = new Set<number>()
@@ -163,5 +172,10 @@ export class AgentTabsOwnershipStore {
 
 export interface AgentTabsOwnershipSnapshot {
   revision: number
-  tabs: Array<{ tabId: number; record: AgentTabRecord; activeControl?: AgentTabRecord }>
+  tabs: Array<{
+    tabId: number
+    record: AgentTabRecord
+    activeControl?: AgentTabRecord
+    activeOwnership?: AgentTabOwnership
+  }>
 }

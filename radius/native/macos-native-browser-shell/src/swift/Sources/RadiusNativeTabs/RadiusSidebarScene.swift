@@ -277,6 +277,7 @@ extension RadiusTabPresentationItem {
       pinned: pinned,
       collapsed: collapsed,
       segments: segments,
+      agentOwnership: agentOwnership,
       groupFaviconPreview: groupFaviconPreview,
       frame: frame
     )

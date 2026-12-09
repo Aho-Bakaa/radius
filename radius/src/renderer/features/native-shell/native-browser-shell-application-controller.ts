@@ -1413,6 +1413,10 @@ export class NativeBrowserShellApplicationController {
       : tabs.tabs.find((tab) => tab.tabId === toolbarTargetWebContentsId) ?? null
     const paneSurfacePresentation = this.environment.paneSurfaces.getPresentation(toolbarTarget)
     const state = selectNativeBrowserShellState({
+      agentOwnership: new Map(tabs.tabs.flatMap((tab) => {
+        const ownership = agentTabsOwnershipStore.activeOwnership(tab.tabId)
+        return ownership ? [[tab.tabId, ownership] as const] : []
+      })),
       agentControlIds: new Map(tabs.tabs.flatMap((tab) => {
         const id = agentTabsOwnershipStore.controlId(tab.tabId)
         return id ? [[tab.tabId, id] as const] : []

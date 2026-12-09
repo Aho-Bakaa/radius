@@ -5,6 +5,17 @@ public enum RadiusNativeTabFaviconStatus: String, Codable, Sendable {
   case streaming, done
 }
 
+/// Active ownership projected from the agent lifecycle, never from page titles.
+public enum RadiusNativeAgentTabOwnership: String, Codable, Sendable {
+  case owned, borrowed
+
+  var label: String { self == .owned ? "Agent-owned tab" : "Agent-controlled tab" }
+
+  static func combined(_ values: [Self?]) -> Self? {
+    values.contains(.owned) ? .owned : values.contains(.borrowed) ? .borrowed : nil
+  }
+}
+
 public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
   public var id: Int { tabId }
 
@@ -20,6 +31,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
   public let muted: Bool
   public let favicons: [String]
   public let agentControlId: String?
+  public let agentOwnership: RadiusNativeAgentTabOwnership?
   public let faviconStatus: RadiusNativeTabFaviconStatus?
 
   public init(
@@ -35,7 +47,8 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     muted: Bool = false,
     favicons: [String] = [],
     faviconStatus: RadiusNativeTabFaviconStatus? = nil,
-    agentControlId: String? = nil
+    agentControlId: String? = nil,
+    agentOwnership: RadiusNativeAgentTabOwnership? = nil
   ) {
     self.tabId = tabId
     self.title = title
@@ -50,6 +63,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     self.favicons = favicons
     self.faviconStatus = faviconStatus
     self.agentControlId = agentControlId
+    self.agentOwnership = agentOwnership
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -66,6 +80,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     case favicons
     case faviconStatus
     case agentControlId
+    case agentOwnership
   }
 
   public init(from decoder: Decoder) throws {
@@ -82,6 +97,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     muted = try values.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     favicons = try values.decodeIfPresent([String].self, forKey: .favicons) ?? []
     agentControlId = try values.decodeIfPresent(String.self, forKey: .agentControlId)
+    agentOwnership = try values.decodeIfPresent(RadiusNativeAgentTabOwnership.self, forKey: .agentOwnership)
     faviconStatus = try values.decodeIfPresent(RadiusNativeTabFaviconStatus.self, forKey: .faviconStatus)
   }
 }

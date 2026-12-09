@@ -826,7 +826,8 @@ public enum RadiusTabDragSceneProjector {
         loading: tab.loading,
         audible: tab.audible,
         muted: tab.muted,
-        favicons: tab.favicons
+        favicons: tab.favicons,
+        agentOwnership: tab.agentOwnership
       )
     }
     var projectedTabs = state.tabs.filter { !dragged.contains($0.tabId) }
@@ -919,6 +920,9 @@ public enum RadiusTabDragSceneProjector {
       // collection glyph, while normal/grouped splits expose every pane. The
       // lift-time contents have the wrong shape after crossing this boundary.
       segments: ghostRow?.segments ?? presentation.ghostItem.segments,
+      // A present row with nil ownership reflects release during the drag.
+      // Only a missing row may reuse the lift-time annotation.
+      agentOwnership: ghostRow.map { $0.agentOwnership } ?? presentation.ghostItem.agentOwnership,
       frame: ghostFrame
     )
     return RadiusTabDragProjectedScene(
@@ -954,7 +958,8 @@ public enum RadiusGroupDragSceneProjector {
         loading: tab.loading,
         audible: tab.audible,
         muted: tab.muted,
-        favicons: tab.favicons
+        favicons: tab.favicons,
+        agentOwnership: tab.agentOwnership
       )
     }
     var projectedTabs = state.tabs.filter { !movingIds.contains($0.tabId) }

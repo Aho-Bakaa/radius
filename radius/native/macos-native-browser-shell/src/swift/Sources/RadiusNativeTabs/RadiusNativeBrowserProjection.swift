@@ -79,7 +79,8 @@ enum RadiusNativeBrowserProjection {
         audible: tab.flags.contains(.audible), muted: tab.flags.contains(.muted),
         favicons: annotations[Int(tab.webContentsID)]?.favicons ?? [],
         faviconStatus: annotations[Int(tab.webContentsID)]?.faviconStatus,
-        agentControlId: annotations[Int(tab.webContentsID)]?.agentControlId)
+        agentControlId: annotations[Int(tab.webContentsID)]?.agentControlId,
+        agentOwnership: annotations[Int(tab.webContentsID)]?.agentOwnership)
     }
     let tabByID = Dictionary(uniqueKeysWithValues: tabs.map { ($0.tabId, $0) })
     let groupAnnotations = try unique(base.tabGroups, key: { $0.id })

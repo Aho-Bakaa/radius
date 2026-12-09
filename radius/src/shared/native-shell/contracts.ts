@@ -75,6 +75,8 @@ export interface NativeBrowserShellTab {
   muted: boolean
   favicons: string[]
   agentControlId?: string
+  /** Active agent ownership only. No lease or owner identity crosses this boundary. */
+  agentOwnership?: 'owned' | 'borrowed'
   faviconStatus?: 'streaming' | 'done'
 }
 

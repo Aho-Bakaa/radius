@@ -3310,6 +3310,23 @@ test('agent control identity survives native projection without changing browser
   assert.equal(sanitizeNativeBrowserShellState({ tabs: [{ tabId: 1, agentControlId: 'x'.repeat(1001) }] }).tabs[0]?.agentControlId, undefined)
 })
 
+test('agent ownership chrome survives projection and rejects invented metadata without changing tabs', () => {
+  const { input } = nativeShellTestState()
+  const ordinary = selectNativeBrowserShellState(input)
+  const state = sanitizeNativeBrowserShellState(selectNativeBrowserShellState({
+    ...input, agentOwnership: new Map([[3, 'owned'], [2, 'borrowed']]),
+  }))
+  assert.equal(state.tabs.find(tab => tab.tabId === 3)?.agentOwnership, 'owned')
+  assert.equal(state.tabs.find(tab => tab.tabId === 2)?.agentOwnership, 'borrowed')
+  assert.deepEqual(state.tabs.map(tab => tab.tabId), ordinary.tabs.map(tab => tab.tabId))
+  assert.deepEqual(state.splitLayout, ordinary.splitLayout)
+  assert.deepEqual(state.tabGroups, sanitizeNativeBrowserShellState(ordinary).tabGroups)
+  assert.ok(ordinary.tabs.every(tab => tab.agentOwnership === undefined))
+  const invalid = sanitizeNativeBrowserShellState({ tabs: [{ tabId: 1,
+    title: 'Agent-owned tab', agentOwnership: 'request:turn:private-token' }] })
+  assert.equal(invalid.tabs[0]?.agentOwnership, undefined)
+})
+
 test('native agent buttons route the presented run identity and reject missing or dead targets', async () => {
   const { state, tabs } = nativeShellTestState()
   const calls: unknown[] = []

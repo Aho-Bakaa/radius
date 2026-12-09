@@ -66,7 +66,7 @@ export class NativeAgentTabsService {
     })
     const result = this.ports.transaction({ expectedRevision: model.revision, operations: [{
       type: 'groupTabs', wcIds: [id], ...(existing ? { groupId: existing.id } : {
-        title, collapsed: true,
+        title, collapsed: false,
         metadata: { radius: { group: { id: `agent-group:${id}`, name: title, kind: 'agent',
           managed: true, pinned: false, createdAt: Date.now() } } },
       }),

@@ -177,7 +177,8 @@ export const NATIVE_BROWSER_SHELL_MODEL_FIELDS = {
     'audible',
     'muted',
     'favicons',
-    'agentControlId'
+    'agentControlId',
+    'agentOwnership'
   ],
   tabGroup: [
     'id',

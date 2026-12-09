@@ -83,6 +83,7 @@ enum RadiusDragScrollGeometry {
         id: item.id, kind: item.kind, tabIds: item.tabIds, groupId: item.groupId,
         title: item.title, active: item.active, pinned: item.pinned,
         collapsed: item.collapsed, segments: item.segments,
+        agentOwnership: item.agentOwnership,
         frame: item.frame.offsetBy(dx: delta.x, dy: delta.y)
       )
     }

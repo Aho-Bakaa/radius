@@ -723,6 +723,8 @@ export function sanitizeNativeBrowserShellState(value: unknown): NativeBrowserSh
             muted: Boolean(tab?.muted),
             ...(typeof tab?.agentControlId === 'string' && tab.agentControlId.length <= 1_000
               ? { agentControlId: tab.agentControlId } : {}),
+            ...(tab?.agentOwnership === 'owned' || tab?.agentOwnership === 'borrowed'
+              ? { agentOwnership: tab.agentOwnership } : {}),
             ...(tab?.faviconStatus === 'streaming' || tab?.faviconStatus === 'done'
               ? { faviconStatus: tab.faviconStatus } : {}),
             favicons: Array.isArray(tab?.favicons)
