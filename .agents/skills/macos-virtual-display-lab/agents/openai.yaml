@@ -1,0 +1,4 @@
+interface:
+  display_name: "macOS Virtual Display Lab"
+  short_description: "Run UI tests on ephemeral 100 Hz displays"
+  default_prompt: "Use $macos-virtual-display-lab to run this macOS UI workflow on an ephemeral 100 Hz virtual display."

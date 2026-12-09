@@ -31,6 +31,10 @@ Use `pnpm` everywhere (never `npm install` or `npm run` inside workspace package
 - Reuse shared timing tokens instead of one-off durations. Native tab motion uses `RadiusNativeMotionConfiguration.interactionDurationMilliseconds`.
 - Respond to input immediately; 80 ms is an animation duration, not an input delay. Do not apply it to network timeouts, debouncing, long-press thresholds, or continuous pointer tracking. Respect Reduced Motion and preserve interruption/retargeting behavior.
 
+## Agent Skills
+
+Task-specific instructions live in `.agents/skills/` (index: `.agents/skills/README.md`). Read the matching skill before changing tabs, chat surfaces, agent harnesses or overlays. Tab existence is decided by the Electron fork, not the renderer's tab list; see `radius-native-tabs`.
+
 ## Key Engineering Rules
 
 - **Local-first / zero-env builds must always work.** Never make `electron-vite build` or app startup require hosted WorkOS, backend API, Sentry, sync, or cloud-agent credentials. Keep all hosted services opt-in and default **off**.

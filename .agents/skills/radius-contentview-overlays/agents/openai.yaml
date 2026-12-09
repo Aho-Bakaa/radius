@@ -1,0 +1,4 @@
+interface:
+  display_name: "Radius Contentview Overlays"
+  short_description: "Native overlay patterns for Radius contentview"
+  default_prompt: "Use $radius-contentview-overlays to implement or debug a Radius popup that must render above contentview."
