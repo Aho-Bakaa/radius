@@ -5060,6 +5060,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
     }
   const runtime = new RadiusWindowRuntime(createdWindow, {
     nativeChrome: process.platform === 'darwin',
+    titleProfile: () => ({ id: currentProfile().id, private: currentProfile().offTheRecord === true }),
     authorizationChanged: () => { nativeWindowNewtabServices.get(createdWindow.id)?.surface.refresh() },
     requestFocus: requestWindowSelectionFocus,
     requestCloseFocus: (tabId, removedHandleId) => requestWindowSelectionFocus(tabId, 'default', removedHandleId),

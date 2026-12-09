@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { metadataWithOwnedTabTitle, tabOwnedTitleSource } from '../../src/shared/tabs/tab-owned-title'
 import { nativeTabMoveStructure } from '../../src/main/browser-runtime/tab-move-fence'
 import test from 'node:test'
 import { BrowserWindowSession } from '../../src/main/browser-runtime/window-session'
@@ -102,7 +103,7 @@ test('AppKit title projection uses native override metadata before and after an 
   f.adapter.dispose(); f.session.dispose()
 })
 
-test('AppKit publishes chat and terminal titles from the renderer for the current tab URL', () => {
+test('AppKit publishes main-owned chat and terminal titles without trusting renderer labels', () => {
   const f = setup()
   const chat = { id: 11, url: 'radius://chat/?id=first', title: 'New Chat' }
   const terminal = { id: 22, url: buildRadiusCoreExtensionSurfaceUrl('terminal')!, title: 'Terminal' }
@@ -121,10 +122,16 @@ test('AppKit publishes chat and terminal titles from the renderer for the curren
     ],
   }
   assert.equal(f.adapter.present(renderer), true)
-  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Named conversation', 'Build log', 'Website'])
+  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['New Chat', 'Terminal', 'Website'])
+  const named = { ...chat, metadata: metadataWithOwnedTabTitle({}, tabOwnedTitleSource(chat.url, {})!.key, 'Saved conversation') }
+  const namedTerminal = { ...terminal, metadata: metadataWithOwnedTabTitle({}, tabOwnedTitleSource(terminal.url, {})!.key, 'Build log') }
+  f.change({ states: [named, namedTerminal, website] })
+  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Saved conversation', 'Build log', 'Website'])
+  f.adapter.detach()
+  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Saved conversation', 'Build log', 'Website'])
 
   f.change({ states: [
-    { ...chat, url: 'radius://chat/?id=second' },
+    { ...named, url: 'radius://chat/?id=second' },
     { ...terminal, metadata: { radius: { tab: { titleOverride: 'Saved terminal' } } } },
     website,
   ] })

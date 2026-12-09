@@ -5,8 +5,7 @@ import { browserShellTabExtrasFromMetadata } from '../tabs/tab-extras'
 import { tabGroupProjectContext } from '../tabs/tab-project-context'
 import { buildSidebarGroupSectionMap } from '../tabs/sidebar-sections'
 import { getBrowserTabFaviconsForUrl, getTerminalPageFaviconDataUri } from '../tabs/page-favicon'
-import { toUserFacingInternalPageUrl } from '../internal-pages/urls'
-import { parseRadiusCoreSurfaceUrl } from '../radius-core-surfaces'
+import { tabOwnedTitleFromMetadata, tabOwnedTitleSource } from '../tabs/tab-owned-title'
 import {
   NATIVE_BROWSER_SHELL_PROTOCOL_VERSION,
   NATIVE_BROWSER_SHELL_SIDEBAR_MINIMUM_WIDTH,
@@ -128,12 +127,9 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
     tabs: model.ids.map(tabId => {
       const tab = states.get(tabId)
       const extra = supplemental?.tabs.find(tab => tab.tabId === tabId)
-      // TODO: Resolve titles from saved conversation labels and terminal session state in main
-      // so restored Spaces can display them before their renderer attaches.
-      const surface = extra ? parseRadiusCoreSurfaceUrl(tab?.url)?.surfaceName : null
-      const surfaceTitle = extra && (surface === 'chat' || surface === 'terminal')
-        && extra.url === toUserFacingInternalPageUrl(tab?.url) ? extra.title.trim() : null
-      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? (surfaceTitle || tab?.title || tab?.url || 'New Tab')
+      const source = tabOwnedTitleSource(tab?.url, tab?.metadata)
+      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? tabOwnedTitleFromMetadata(tab?.url, tab?.metadata)
+        ?? (source ? source.defaultTitle : tab?.title || tab?.url || 'New Tab')
       const theme = presentation.dark ? 'dark' : 'light'
       const image = favicons?.get(tabId)
       const candidates = image ? [image] : extra?.url === tab?.url ? extra?.favicons : tab?.favicons

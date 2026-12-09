@@ -7,6 +7,7 @@ import type {
 import type { BrowserTabDisplayMetadata } from '@renderer/features/tabs/lib/browser-tab-display-metadata'
 import { getBrowserTabFaviconsForUrl } from '@renderer/features/tabs/lib/chat-page-favicon'
 import { tabTitleOverrideFromMetadata } from '@renderer/features/tabs/lib/tab-title-override-metadata'
+import { tabOwnedTitleFromMetadata, tabOwnedTitleSource } from '@shared/tabs/tab-owned-title'
 import type {
   ReorderTabGroupOptions,
   TabGroup,
@@ -360,9 +361,8 @@ function tabFromAuthority(
   displayMetadata: BrowserTabDisplayMetadata | undefined,
   hasDisplayMetadataAuthority: boolean,
 ): BrowserTab {
-  const url = typeof state?.url === 'string'
-    ? toUserFacingInternalPageUrl(state.url)
-    : current?.url ?? ''
+  const authorityUrl = typeof state?.url === 'string' ? state.url : current?.url ?? ''
+  const url = toUserFacingInternalPageUrl(authorityUrl)
   const nativeFavicons = stringFavicons(state?.favicons)
     ?? (typeof state?.favicon === 'string' ? [state.favicon] : current?.favicons ?? [])
   const favicons = hasDisplayMetadataAuthority
@@ -382,14 +382,16 @@ function tabFromAuthority(
   const metadata = state?.metadata ?? current?.metadata
   const titleOverride = tabTitleOverrideFromMetadata(metadata)
   const displayMetadataTitle = displayMetadata?.displayTitle?.trim() || null
-  const displayTitle = titleOverride ?? (
+  // The native binding uses the actual URL; aliases are presentation only.
+  const ownedTitle = tabOwnedTitleFromMetadata(authorityUrl, metadata)
+  const displayTitle = titleOverride ?? ownedTitle ?? (
     hasDisplayMetadataAuthority
       ? displayMetadataTitle
       : current?.displayTitle?.trim() || null
   )
   const displayTitleSource = titleOverride
     ? 'user' as const
-    : hasDisplayMetadataAuthority
+    : ownedTitle ? tabOwnedTitleSource(authorityUrl, metadata)?.kind ?? null : hasDisplayMetadataAuthority
       ? displayMetadata?.displayTitleSource ?? null
       : current?.displayTitleSource ?? null
   const faviconStatus = hasDisplayMetadataAuthority

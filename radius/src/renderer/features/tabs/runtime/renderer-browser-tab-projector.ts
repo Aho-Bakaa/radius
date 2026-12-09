@@ -11,6 +11,7 @@ import type {
   BrowserTabFaviconStatus,
 } from '../lib/browser-tab-display-metadata'
 import { tabTitleOverrideFromMetadata } from '../lib/tab-title-override-metadata'
+import { tabOwnedTitleFromMetadata, tabOwnedTitleSource } from '@shared/tabs/tab-owned-title'
 import {
   ensureSavedPageFaviconDataUri,
   registerFaviconSourceForWebContents,
@@ -307,10 +308,11 @@ export function tabFromWebContents(
   const rawUrl = observedState?.url ?? readNativeString(allowNativeRead, () => webContents.url)
   const titleOverride = tabTitleOverrideFromMetadata(metadata)
   const displayMetadataTitle = displayMetadata?.displayTitle?.trim() || null
-  const displayTitle = titleOverride ?? displayMetadataTitle
+  const ownedTitle = tabOwnedTitleFromMetadata(rawUrl, metadata)
+  const displayTitle = titleOverride ?? ownedTitle ?? displayMetadataTitle
   const displayTitleSource: BrowserTabDisplayTitleSource | null = titleOverride
     ? 'user'
-    : displayMetadata?.displayTitleSource ?? null
+    : ownedTitle ? tabOwnedTitleSource(rawUrl, metadata)?.kind ?? null : displayMetadata?.displayTitleSource ?? null
   const rawTitle = observedState?.title ?? readNativeString(allowNativeRead, () => webContents.title)
   const loading = observedState?.loading ?? readNativeBoolean(
     allowNativeRead,
@@ -422,10 +424,11 @@ export function tabFromNativeSnapshotState(
   const rawUrl = observedState.url ?? ''
   const titleOverride = tabTitleOverrideFromMetadata(metadata)
   const displayMetadataTitle = displayMetadata?.displayTitle?.trim() || null
-  const displayTitle = titleOverride ?? displayMetadataTitle
+  const ownedTitle = tabOwnedTitleFromMetadata(rawUrl, metadata)
+  const displayTitle = titleOverride ?? ownedTitle ?? displayMetadataTitle
   const displayTitleSource: BrowserTabDisplayTitleSource | null = titleOverride
     ? 'user'
-    : displayMetadata?.displayTitleSource ?? null
+    : ownedTitle ? tabOwnedTitleSource(rawUrl, metadata)?.kind ?? null : displayMetadata?.displayTitleSource ?? null
   const rawTitle = observedState.title ?? ''
   const loading = observedState.loading ?? false
   const loadProgress = typeof observedState.loadProgress === 'number'

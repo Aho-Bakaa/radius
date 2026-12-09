@@ -11,11 +11,17 @@ import type { CapabilityRegistration } from '@inspector/browser-runtime'
 import { WindowFaviconService } from './window-favicons'
 import { WindowTerminalBridge, type TerminalSurfaceWindow } from './window-terminal'
 import { observeCloseSelectionFocus } from './close-selection-focus'
+import { WindowTabTitleService } from './window-tab-titles'
+import { chatStorage } from '../lib/chat/chat-storage-runtime'
+import { subscribeConversationTitles } from '../lib/chat/chat-title-events'
+import { readTerminalTitle, subscribeTerminalTitles } from '../lib/terminal/terminal-title-state'
+import { parseTerminalPopoutPageUrl } from '@shared/internal-pages/urls'
 
 export interface RadiusWindowPolicy extends WindowSessionPolicy {
   authorize(): Promise<boolean>
   authorizationChanged?(authorized: boolean): void
   presentation(): WindowPresentation
+  titleProfile?(): { id: string; private: boolean }
   nativeChrome: boolean
   /** Radius policy for a fresh browser window, not generic runtime behavior. */
   initializeEmptyWindow?: boolean
@@ -49,6 +55,7 @@ export class RadiusWindowRuntime {
   private offClosed = () => {}
   private readonly favicons: WindowFaviconService
   private readonly terminal: WindowTerminalBridge
+  private readonly titles: WindowTabTitleService | null
 
   constructor(private readonly window: BrowserWindow, private readonly policy: RadiusWindowPolicy,
     private readonly report: (error: unknown) => void = console.error) {
@@ -105,6 +112,18 @@ export class RadiusWindowRuntime {
       },
     }, report, `browser-window:${window.id}`)
     this.session.start()
+    this.titles = policy.titleProfile ? new WindowTabTitleService({
+      read: () => this.session.getSnapshot().model,
+      observe: changed => this.session.subscribe(changed),
+      profile: policy.titleProfile,
+      authorized: () => this.isAuthorized(),
+      lookupConversation: id => chatStorage.lookupConversation(id),
+      observeConversations: subscribeConversationTitles,
+      terminalTitle: url => { const scope = parseTerminalPopoutPageUrl(url); return scope ? readTerminalTitle(scope) : null },
+      observeTerminals: subscribeTerminalTitles,
+      commit: plan => (window as BrowserWindow & NativeSessionWindow).applyBrowserTabModelTransaction(plan),
+    }, report) : null
+    this.titles?.start()
     this.terminal = new WindowTerminalBridge(window as BrowserWindow & TerminalSurfaceWindow, () => this.isAuthorized(),
       undefined, report, () => this.session.getSnapshot().model.states, () => this.captureAuthorization())
     const imageWindow = window as BrowserWindow & {
@@ -214,6 +233,9 @@ export class RadiusWindowRuntime {
           } catch (error) { this.initialized = false; throw error }
         }
         await Promise.all((this.policy.readyCapabilities ?? []).map(id => this.session.capabilities.prepare(id)))
+        // Resolve restored labels independently of renderer startup, but never
+        // hold native chrome/input behind a slow or unavailable database.
+        void this.titles?.refresh()
         if (this.disposed || generation !== this.generation || !this.authorized) return
         this.adapter?.start()
         this.policy.ready()
@@ -226,6 +248,7 @@ export class RadiusWindowRuntime {
   refreshPresentation(): void { this.adapter?.refresh() }
   private notifyAuthorization(): void {
     this.terminal?.refresh()
+    void this.titles?.refresh()
     try { this.policy.authorizationChanged?.(this.isAuthorized()) }
     catch (error) { this.report(error) }
   }
@@ -243,6 +266,7 @@ export class RadiusWindowRuntime {
     this.offClosed()
     this.favicons.dispose()
     this.terminal.dispose()
+    this.titles?.dispose()
     this.adapter?.dispose()
     this.session.dispose()
   }

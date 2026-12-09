@@ -1,5 +1,29 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { metadataWithOwnedTabTitle, tabOwnedTitleSource } from '../../src/shared/tabs/tab-owned-title'
+
+test('main-owned labels beat stale renderer display data and preserve explicit overrides', () => {
+  const url = 'radius://chat/?id=owned'
+  const metadata = metadataWithOwnedTabTitle({}, tabOwnedTitleSource(url, {})!.key, 'Saved label')
+  const observed = { id: 41, url, metadata, materialized: false, title: 'New Chat', themeColor: null }
+  const projected = tabFromNativeSnapshotState(observed, null, false, { displayTitle: 'Old renderer label' })
+  assert.equal(projected.displayTitle, 'Saved label')
+  assert.equal(projected.displayTitleSource, 'chat')
+  const renamed = metadataWithOwnedTabTitle({ radius: { tab: { titleOverride: 'Explicit' } } }, tabOwnedTitleSource(url, {})!.key, 'Saved label')
+  assert.equal(tabFromNativeSnapshotState({ ...observed, metadata: renamed }, null, false).displayTitle, 'Explicit')
+  assert.equal(tabFromNativeSnapshotState({ ...observed, url: 'https://example.test' }, null, false).displayTitle, undefined)
+})
+
+test('subagent routes retain their own labels rather than inheriting the parent conversation title', () => {
+  for (const [url, title] of [
+    ['radius://chat/?id=parent&subagent=', 'Subagents'],
+    ['radius://chat/?id=parent&subagent=child&subagentName=Research', 'Subagent — Research'],
+  ]) {
+    const source = tabOwnedTitleSource(url, {})
+    assert.equal(source?.conversationId, null)
+    assert.equal(source?.defaultTitle, title)
+  }
+})
 
 import {
   observedStateWithNativeSnapshotSeed,
