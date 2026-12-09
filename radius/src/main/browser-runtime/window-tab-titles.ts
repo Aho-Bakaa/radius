@@ -10,8 +10,6 @@ export interface WindowTabTitlePort {
   authorized(): boolean
   lookupConversation(id: string): Promise<BrowserShellChatConversationIndexEntry | null>
   observeConversations(changed: (ids: readonly string[]) => void): () => void
-  terminalTitle(url: string): string | null
-  observeTerminals(changed: () => void): () => void
   commit(plan: { expectedRevision: number; operations: Record<string, unknown>[] }): { success: boolean; error: string }
 }
 
@@ -22,7 +20,6 @@ export class WindowTabTitleService {
   private disposed = false
   private off: Array<() => void> = []
   private labels = new Map<string, Promise<BrowserShellChatConversationIndexEntry | null>>()
-  private terminalLabels = new Map<string, string | null>()
   private generation = 0
   private pending: Promise<void> | null = null
   private dirty = false
@@ -37,11 +34,11 @@ export class WindowTabTitleService {
         for (const id of ids) this.labels.delete(id)
         this.generation++
         void this.refresh()
-      }), this.port.observeTerminals(() => { this.terminalLabels.clear(); this.generation++; void this.refresh() })]
+      })]
   }
 
   refresh(): Promise<void> {
-    if (this.disposed || !this.port.authorized()) { this.labels.clear(); this.terminalLabels.clear(); this.generation++; return Promise.resolve() }
+    if (this.disposed || !this.port.authorized()) { this.labels.clear(); this.generation++; return Promise.resolve() }
     this.dirty = true
     if (this.pending) return this.pending
     this.pending = Promise.resolve().then(async () => {
@@ -56,8 +53,6 @@ export class WindowTabTitleService {
   private async resolve(): Promise<void> {
     const profile = this.port.profile(), generation = this.generation
     const states = this.port.read().states
-    const urls = new Set(states.map(tab => tab.url))
-    for (const url of this.terminalLabels.keys()) if (!urls.has(url)) this.terminalLabels.delete(url)
     const conversations = this.conversations = new Set(states.flatMap(tab => {
       const source = tabOwnedTitleSource(tab.url, tab.metadata)
       return source?.conversationId ? [source.conversationId] : []
@@ -66,9 +61,7 @@ export class WindowTabTitleService {
     const resolved = await Promise.all(states.map(async tab => {
       const source = tabOwnedTitleSource(tab.url, tab.metadata)
       if (!source) return null
-      const url = tab.url ?? ''
-      if (source.kind === 'terminal' && !this.terminalLabels.has(url)) this.terminalLabels.set(url, this.port.terminalTitle(url))
-      let title = source.kind === 'chat' ? source.defaultTitle : this.terminalLabels.get(url) || source.defaultTitle
+      let title = source.defaultTitle
       if (source.conversationId && !profile.private) {
         const conversationId = source.conversationId
         let lookup = this.labels.get(conversationId)
@@ -108,7 +101,6 @@ export class WindowTabTitleService {
     this.disposed = true; this.generation++
     for (const off of this.off) off()
     this.off = []; this.labels.clear()
-    this.terminalLabels.clear()
     this.conversations.clear()
   }
 }

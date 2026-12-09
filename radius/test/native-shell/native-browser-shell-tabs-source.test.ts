@@ -408,12 +408,15 @@ test('native tabs source follows semantic display metadata without a React proje
 
 for (const surface of ['chat', 'terminal'] as const) {
   for (const override of [null, 'My explicit name']) {
-    test(`native ${surface} title retains its authority binding across URL aliases (override=${override})`, () => {
+    test(`${surface} title retains its authority binding across URL aliases (override=${override})`, () => {
       const url = buildRadiusCoreExtensionSurfaceUrl(surface, { query: { id: 'chat-1' } })!
       assert.match(url, /^chrome-extension:/)
       const baseMetadata = { radius: { tab: { titleOverride: override } } }
-      const owned = tabOwnedTitleSource(url, baseMetadata)!
-      const metadata = metadataWithOwnedTabTitle(baseMetadata, owned.key, 'Saved authoritative title')
+      const owned = tabOwnedTitleSource(url, baseMetadata)
+      const metadata = owned
+        ? metadataWithOwnedTabTitle(baseMetadata, owned.key, 'Saved authoritative title')
+        : baseMetadata
+      const liveTitle = surface === 'chat' ? 'Stale renderer title' : 'Active terminal title'
       const state = { id: 1, title: 'Stale page title', url, metadata }
       const handle = { id: 1 }
       const source = new NativeBrowserShellTabsSource(contextValue())
@@ -435,13 +438,13 @@ for (const surface of ['chat', 'terminal'] as const) {
           subscribe: () => () => {},
         },
         displayMetadata: {
-          getSnapshot: () => ({ 1: { displayTitle: 'Stale renderer title', displayTitleSource: surface } }),
+          getSnapshot: () => ({ 1: { displayTitle: liveTitle, displayTitleSource: surface } }),
           subscribe: () => () => {},
         },
       } as unknown as Parameters<NativeBrowserShellTabsSource['bindAuthority']>[0])
       const tab = source.getSnapshot().tabs[0]!
       assert.match(tab.url, new RegExp(`^radius://${surface}/`))
-      assert.equal(tab.displayTitle, override ?? 'Saved authoritative title')
+      assert.equal(tab.displayTitle, override ?? (surface === 'chat' ? 'Saved authoritative title' : liveTitle))
       assert.equal(tab.displayTitleSource, override ? 'user' : surface)
     })
   }

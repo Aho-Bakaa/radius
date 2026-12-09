@@ -9,6 +9,8 @@ test('main-owned labels beat stale renderer display data and preserve explicit o
   const projected = tabFromNativeSnapshotState(observed, null, false, { displayTitle: 'Old renderer label' })
   assert.equal(projected.displayTitle, 'Saved label')
   assert.equal(projected.displayTitleSource, 'chat')
+  const terminalDock = { displayTitle: 'Running build', displayTitleSource: 'terminal-osc' as const }
+  assert.equal(tabFromNativeSnapshotState(observed, null, false, terminalDock).displayTitle, 'Running build')
   const renamed = metadataWithOwnedTabTitle({ radius: { tab: { titleOverride: 'Explicit' } } }, tabOwnedTitleSource(url, {})!.key, 'Saved label')
   assert.equal(tabFromNativeSnapshotState({ ...observed, metadata: renamed }, null, false).displayTitle, 'Explicit')
   assert.equal(tabFromNativeSnapshotState({ ...observed, url: 'https://example.test' }, null, false).displayTitle, undefined)

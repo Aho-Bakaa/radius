@@ -103,7 +103,7 @@ test('AppKit title projection uses native override metadata before and after an 
   f.adapter.dispose(); f.session.dispose()
 })
 
-test('AppKit publishes main-owned chat and terminal titles without trusting renderer labels', () => {
+test('AppKit resolves saved chat labels and uses only current live terminal presentation', () => {
   const f = setup()
   const chat = { id: 11, url: 'radius://chat/?id=first', title: 'New Chat' }
   const terminal = { id: 22, url: buildRadiusCoreExtensionSurfaceUrl('terminal')!, title: 'Terminal' }
@@ -122,13 +122,19 @@ test('AppKit publishes main-owned chat and terminal titles without trusting rend
     ],
   }
   assert.equal(f.adapter.present(renderer), true)
-  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['New Chat', 'Terminal', 'Website'])
+  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['New Chat', 'Build log', 'Website'])
   const named = { ...chat, metadata: metadataWithOwnedTabTitle({}, tabOwnedTitleSource(chat.url, {})!.key, 'Saved conversation') }
-  const namedTerminal = { ...terminal, metadata: metadataWithOwnedTabTitle({}, tabOwnedTitleSource(terminal.url, {})!.key, 'Build log') }
-  f.change({ states: [named, namedTerminal, website] })
+  f.change({ states: [named, terminal, website] })
   assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Saved conversation', 'Build log', 'Website'])
+  const terminalDock = { ...renderer.tabs[0], title: 'Running build', terminalTitleActive: true as const }
+  assert.equal(f.adapter.present({ ...renderer, tabs: [terminalDock, ...renderer.tabs.slice(1)] }), true)
+  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Running build', 'Build log', 'Website'])
+
+  f.change({ states: [{ ...named, url: 'radius://chat/?id=second' }, terminal, website] })
+  assert.equal(f.states.at(-1)!.tabs[0].title, 'New Chat')
+  f.change({ states: [named, terminal, website] })
   f.adapter.detach()
-  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Saved conversation', 'Build log', 'Website'])
+  assert.deepEqual(f.states.at(-1)!.tabs.map(tab => tab.title), ['Saved conversation', 'Terminal', 'Website'])
 
   f.change({ states: [
     { ...named, url: 'radius://chat/?id=second' },

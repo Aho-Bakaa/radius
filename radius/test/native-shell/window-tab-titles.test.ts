@@ -37,10 +37,8 @@ function fixture(states: Tab[] = [chat()], lookup: WindowTabTitlePort['lookupCon
     activeTabId: states[0]?.id ?? null, states: structuredClone(states), groups: [],
     layout: { slots: [], activeSlotId: null, focusedCellId: null } }
   let allowed = true, profile = { id: 'owned', private: false }
-  const observers = new Set<() => void>(), terminals = new Set<() => void>()
+  const observers = new Set<() => void>()
   const calls: string[] = [], plans: Parameters<WindowTabTitlePort['commit']>[0][] = [], errors: unknown[] = []
-  const terminalLabels = new Map<string, string>()
-  const terminalReads: string[] = []
   let modelReads = 0
   let rejection: string | null = null
   const changed = () => { for (const listener of [...observers]) listener() }
@@ -50,8 +48,6 @@ function fixture(states: Tab[] = [chat()], lookup: WindowTabTitlePort['lookupCon
     observe: listener => { observers.add(listener); listener(); return () => { observers.delete(listener) } },
     profile: () => ({ ...profile }), authorized: () => allowed,
     lookupConversation: id => { calls.push(id); return lookup(id) }, observeConversations: bus.observe,
-    terminalTitle: url => { terminalReads.push(url); return terminalLabels.get(url) ?? null },
-    observeTerminals: listener => { terminals.add(listener); return () => { terminals.delete(listener) } },
     commit: plan => {
       plans.push(structuredClone(plan))
       assert.equal(plan.expectedRevision, model.revision, 'commit uses the fresh native revision')
@@ -67,7 +63,7 @@ function fixture(states: Tab[] = [chat()], lookup: WindowTabTitlePort['lookupCon
       return { success: true, error: '' }
     },
   }, error => { errors.push(error) })
-  return { service, bus, calls, plans, errors, terminalLabels, terminalReads, modelReads: () => modelReads,
+  return { service, bus, calls, plans, errors, modelReads: () => modelReads,
     model: () => structuredClone(model), title: (id = 1) => {
       const tab = model.states.find(tab => tab.id === id)
       return tab ? tabOwnedTitleFromMetadata(tab.url, tab.metadata) : null
@@ -76,9 +72,8 @@ function fixture(states: Tab[] = [chat()], lookup: WindowTabTitlePort['lookupCon
         activeTabId: next[0]?.id ?? null, states: structuredClone(next) }; changed()
     }, authorize: (value: boolean) => { allowed = value; void service.refresh() },
     setProfile: (value: typeof profile) => { profile = value; changed() },
-    terminalChanged: () => { for (const listener of [...terminals]) listener() },
     rejectCommit: (error: string | null) => { rejection = error },
-    subscriptions: () => [observers.size, bus.listeners.size, terminals.size] }
+    subscriptions: () => [observers.size, bus.listeners.size] }
 }
 
 test('restored lazy chat tabs acquire main-owned titles without a renderer or materialization', async t => {
@@ -170,8 +165,8 @@ for (const end of ['close', 'dispose', 'revoke'] as const) {
     pending.resolve(entry()); await tick()
     assert.deepEqual(f.plans, [])
     if (end === 'dispose') {
-      assert.deepEqual(f.subscriptions(), [0, 0, 0])
-      f.bus.emit(['c1']); f.terminalChanged(); await f.service.refresh()
+      assert.deepEqual(f.subscriptions(), [0, 0])
+      f.bus.emit(['c1']); await f.service.refresh()
       assert.deepEqual(f.calls, ['c1'])
     }
   })
@@ -236,17 +231,18 @@ test('profile and scope validation rejects foreign entries but retains existing 
   }
 })
 
-test('terminal events update and clear derived labels without conversation reads; websites are untouched', async t => {
+test('terminal popout URLs and ordinary websites never publish owned title metadata', async t => {
   const url = 'radius://terminal/?scopeId=scope&conversationId=c1&terminalInstanceId=t1'
-  const website: Tab = { id: 2, url: 'https://example.test/', title: 'Website', metadata: { opaque: true } }
-  const f = fixture([{ id: 1, url }, website]); t.after(() => f.service.dispose())
-  f.service.start(); await f.service.refresh(); assert.equal(f.title(), 'Terminal')
-  f.terminalLabels.set(url, 'Running shell'); f.terminalChanged(); await f.service.refresh()
-  assert.equal(f.title(), 'Running shell')
-  f.terminalLabels.delete(url); f.terminalChanged(); await f.service.refresh()
-  assert.equal(f.title(), 'Terminal'); assert.deepEqual(f.calls, [])
-  assert.deepEqual(f.model().states[1], website)
-  assert.ok(f.plans.every(plan => plan.operations.every(operation => operation.wcId === 1)))
+  const terminal = { id: 1, url, title: 'Terminal', materialized: false }
+  const website = { id: 2, url: 'https://example.test/', title: 'Website', metadata: { opaque: true } }
+  const f = fixture([terminal, website])
+  t.after(() => f.service.dispose())
+  f.service.start()
+  await f.service.refresh()
+  assert.equal(f.title(), null)
+  assert.deepEqual(f.calls, [])
+  assert.deepEqual(f.plans, [])
+  assert.deepEqual(f.model().states, [terminal, website])
 })
 
 test('native transaction rejection is reported without optimistic metadata or an automatic retry', async t => {
@@ -259,25 +255,6 @@ test('native transaction rejection is reported without optimistic metadata or an
   assert.equal(f.title(), 'Saved conversation'); assert.equal(f.plans.length, 2)
 })
 
-test('terminal title reads including null are cached across native observations and invalidated by events', async t => {
-  const url = 'radius://terminal/?scopeId=scope&conversationId=c1&terminalInstanceId=t1'
-  const f = fixture([{ id: 1, url }, { id: 2, url }]); t.after(() => f.service.dispose())
-  f.service.start(); await f.service.refresh()
-  assert.deepEqual(f.terminalReads, [url], 'duplicate surfaces share even a null title read')
-  assert.equal(f.title(1), 'Terminal'); assert.equal(f.title(2), 'Terminal')
-  f.update(f.model().states); await f.service.refresh()
-  assert.deepEqual(f.terminalReads, [url], 'native metadata echoes do not normalize the URL again')
-  f.terminalLabels.set(url, 'OSC title'); f.terminalChanged(); await f.service.refresh()
-  assert.deepEqual(f.terminalReads, [url, url])
-  assert.equal(f.title(1), 'OSC title'); assert.equal(f.title(2), 'OSC title')
-  f.update(f.model().states); await f.service.refresh()
-  assert.equal(f.terminalReads.length, 2)
-  f.terminalLabels.delete(url); f.terminalChanged(); await f.service.refresh()
-  assert.equal(f.terminalReads.length, 3); assert.equal(f.title(), 'Terminal')
-  f.update([]); await f.service.refresh()
-  f.update([{ id: 1, url }]); await f.service.refresh()
-  assert.equal(f.terminalReads.length, 4, 'removing the last matching tab evicts its cache entry')
-})
 
 test('unrelated conversation events do not refresh the native model or evict live cached labels', async t => {
   const f = fixture(); t.after(() => f.service.dispose())
@@ -292,37 +269,20 @@ test('unrelated conversation events do not refresh the native model or evict liv
   assert.deepEqual(f.calls, ['c1', 'c1'], 'a mixed event still invalidates its relevant identity')
 })
 
-test('one failed conversation lookup preserves its old title while other chat and terminal labels publish', async t => {
+test('one failed conversation lookup preserves its old title while another chat label publishes', async t => {
   let fail = false
-  const url = 'radius://terminal/?scopeId=scope&conversationId=c1&terminalInstanceId=t1'
-  const f = fixture([chat(1), chat(2, 'c2'), { id: 3, url }], async id => {
+  const f = fixture([chat(1), chat(2, 'c2')], async id => {
     if (fail && id === 'c1') throw new Error('One unavailable conversation')
     return entry(id, `${fail ? 'New' : 'Saved'} ${id}`)
   })
   t.after(() => f.service.dispose())
   f.service.start(); await f.service.refresh()
   const preserved = f.model().states[0].metadata, before = f.plans.length
-  fail = true; f.terminalLabels.set(url, 'New terminal')
-  f.bus.emit(['c1', 'c2']); f.terminalChanged(); await f.service.refresh()
+  fail = true
+  f.bus.emit(['c1', 'c2']); await f.service.refresh()
   assert.equal(f.title(1), 'Saved c1'); assert.deepEqual(f.model().states[0].metadata, preserved)
-  assert.equal(f.title(2), 'New c2'); assert.equal(f.title(3), 'New terminal')
+  assert.equal(f.title(2), 'New c2')
   assert.ok(f.errors.length >= 1)
   assert.ok(f.errors.every(error => (error as Error).message === 'One unavailable conversation'))
-  assert.deepEqual(f.plans.slice(before).flatMap(plan => plan.operations.map(operation => operation.wcId)), [2, 3])
-})
-
-test('a terminal event during an in-flight conversation lookup fences the old terminal label', async t => {
-  const pending = deferred<Entry | null>()
-  const url = 'radius://terminal/?scopeId=scope&conversationId=c1&terminalInstanceId=t1'
-  const f = fixture([chat(1), { id: 2, url }], () => pending.promise)
-  t.after(() => f.service.dispose())
-  f.terminalLabels.set(url, 'Obsolete terminal'); f.service.start(); await tick()
-  assert.deepEqual(f.calls, ['c1']); assert.deepEqual(f.terminalReads, [url]); assert.deepEqual(f.plans, [])
-  f.terminalLabels.set(url, 'Current terminal'); f.terminalChanged()
-  pending.resolve(entry()); await tick()
-  assert.equal(f.title(1), 'Saved conversation'); assert.equal(f.title(2), 'Current terminal')
-  assert.deepEqual(f.calls, ['c1'], 'terminal invalidation does not evict the conversation read')
-  assert.deepEqual(f.terminalReads, [url, url]); assert.equal(f.plans.length, 1)
-  assert.ok(!JSON.stringify(f.plans).includes('Obsolete terminal'))
-  assert.deepEqual(f.errors, [])
+  assert.deepEqual(f.plans.slice(before).flatMap(plan => plan.operations.map(operation => operation.wcId)), [2])
 })

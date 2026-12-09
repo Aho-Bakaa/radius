@@ -14,8 +14,6 @@ import { observeCloseSelectionFocus } from './close-selection-focus'
 import { WindowTabTitleService } from './window-tab-titles'
 import { chatStorage } from '../lib/chat/chat-storage-runtime'
 import { subscribeConversationTitles } from '../lib/chat/chat-title-events'
-import { readTerminalTitle, subscribeTerminalTitles } from '../lib/terminal/terminal-title-state'
-import { parseTerminalPopoutPageUrl } from '@shared/internal-pages/urls'
 
 export interface RadiusWindowPolicy extends WindowSessionPolicy {
   authorize(): Promise<boolean>
@@ -119,8 +117,6 @@ export class RadiusWindowRuntime {
       authorized: () => this.isAuthorized(),
       lookupConversation: id => chatStorage.lookupConversation(id),
       observeConversations: subscribeConversationTitles,
-      terminalTitle: url => { const scope = parseTerminalPopoutPageUrl(url); return scope ? readTerminalTitle(scope) : null },
-      observeTerminals: subscribeTerminalTitles,
       commit: plan => (window as BrowserWindow & NativeSessionWindow).applyBrowserTabModelTransaction(plan),
     }, report) : null
     this.titles?.start()

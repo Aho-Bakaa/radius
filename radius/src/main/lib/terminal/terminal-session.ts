@@ -38,7 +38,6 @@ import {
 } from './terminal-output-batcher.ts'
 import { TerminalReplayBuffer } from './terminal-replay-buffer.ts'
 import { TerminalResizeCoalescer } from './terminal-resize-coalescer.ts'
-import { claimTerminalTitle, publishTerminalTitle } from './terminal-title-state.ts'
 
 const DEFAULT_COLS = 120
 const DEFAULT_ROWS = 18
@@ -81,9 +80,6 @@ function resolveShell(): { command: string; args: string[] } {
 }
 
 function publishToTerminalSubscribers<T>(channel: string, payload: T): void {
-  if (channel.startsWith(terminalStateChannel(''))) {
-    publishTerminalTitle(payload as BrowserShellTerminalSnapshot)
-  }
   for (const emit of [...(terminalObservers.get(channel) ?? [])]) {
     try { emit(payload) } catch (error) { console.warn('[terminal] observer failed', error) }
   }
@@ -212,7 +208,6 @@ export class BrowserShellTerminalSession {
     this.pty = pty
     this.snapshot.shell = shell.command
     this.snapshot.pid = pty.pid
-    claimTerminalTitle(this.snapshot, this.snapshot.id)
     this.setState('running')
 
     this.dataDisposable = pty.onData((data) => this.pushData(data))

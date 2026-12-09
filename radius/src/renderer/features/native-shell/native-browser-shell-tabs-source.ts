@@ -7,7 +7,7 @@ import type {
 import type { BrowserTabDisplayMetadata } from '@renderer/features/tabs/lib/browser-tab-display-metadata'
 import { getBrowserTabFaviconsForUrl } from '@renderer/features/tabs/lib/chat-page-favicon'
 import { tabTitleOverrideFromMetadata } from '@renderer/features/tabs/lib/tab-title-override-metadata'
-import { tabOwnedTitleFromMetadata, tabOwnedTitleSource } from '@shared/tabs/tab-owned-title'
+import { tabOwnedTitleFromMetadata } from '@shared/tabs/tab-owned-title'
 import type {
   ReorderTabGroupOptions,
   TabGroup,
@@ -384,16 +384,12 @@ function tabFromAuthority(
   const displayMetadataTitle = displayMetadata?.displayTitle?.trim() || null
   // The native binding uses the actual URL; aliases are presentation only.
   const ownedTitle = tabOwnedTitleFromMetadata(authorityUrl, metadata)
-  const displayTitle = titleOverride ?? ownedTitle ?? (
-    hasDisplayMetadataAuthority
-      ? displayMetadataTitle
-      : current?.displayTitle?.trim() || null
-  )
-  const displayTitleSource = titleOverride
-    ? 'user' as const
-    : ownedTitle ? tabOwnedTitleSource(authorityUrl, metadata)?.kind ?? null : hasDisplayMetadataAuthority
-      ? displayMetadata?.displayTitleSource ?? null
-      : current?.displayTitleSource ?? null
+  const fallbackTitle = hasDisplayMetadataAuthority ? displayMetadataTitle : current?.displayTitle?.trim() || null
+  const fallbackSource = hasDisplayMetadataAuthority ? displayMetadata?.displayTitleSource : current?.displayTitleSource
+  const terminalTitle = fallbackSource === 'terminal-osc' ? fallbackTitle : null
+  const displayTitle = titleOverride ?? terminalTitle ?? ownedTitle ?? fallbackTitle
+  const displayTitleSource = titleOverride ? 'user' as const
+    : terminalTitle ? 'terminal-osc' as const : ownedTitle ? 'chat' as const : fallbackSource ?? null
   const faviconStatus = hasDisplayMetadataAuthority
     ? displayMetadata?.faviconStatus
     : current?.faviconStatus

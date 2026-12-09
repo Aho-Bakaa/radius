@@ -173,6 +173,7 @@ export function selectNativeBrowserShellState(
     tabs: input.tabs.map((tab) => ({
       tabId: tab.tabId,
       title: getBrowserTabChromeTitle(tab),
+      ...(tab.displayTitleSource === 'terminal-osc' ? { terminalTitleActive: true as const } : {}),
       agentControlId: input.agentControlIds?.get(tab.tabId),
       url: tab.url,
       active: tab.tabId === input.activeTabId,

@@ -65,6 +65,8 @@ export {
 export interface NativeBrowserShellTab {
   tabId: number
   title: string
+  /** Renderer presentation for the active terminal covering a chat tab. */
+  terminalTitleActive?: true
   url: string
   active: boolean
   pinned: boolean

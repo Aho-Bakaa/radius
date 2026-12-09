@@ -7,17 +7,17 @@ const record = (value: unknown): Record<string, unknown> => value && typeof valu
 
 /** A derived title is scoped to its content binding, not the lifetime of a tab. */
 export function tabOwnedTitleSource(url: string | undefined, metadata: unknown): {
-  kind: 'chat' | 'terminal'; conversationId: string | null; key: string; defaultTitle: string
+  conversationId: string | null; key: string; defaultTitle: string
 } | null {
   const page = parseRadiusCoreSurfaceUrl(url)
-  if (page?.surfaceName !== 'chat' && page?.surfaceName !== 'terminal') return null
+  if (page?.surfaceName !== 'chat') return null
   const binding = chatRestoreMetadataFromNativeMetadata(metadata)
-  const subagent = page.surfaceName === 'chat' ? parseSubagentPageUrl(url) : null
-  const conversationId = page.surfaceName === 'chat' && !subagent
+  const subagent = parseSubagentPageUrl(url)
+  const conversationId = !subagent
     ? page.url.searchParams.get('id')?.trim() || binding?.conversationId || null : null
-  return { kind: page.surfaceName, conversationId,
+  return { conversationId,
     defaultTitle: subagent ? subagent.threadId ? `Subagent — ${subagent.name}` : 'Subagents'
-      : page.surfaceName === 'chat' ? 'New Chat' : 'Terminal',
+      : 'New Chat',
     key: JSON.stringify([url, conversationId, binding?.profileId, binding?.scopeId]) }
 }
 

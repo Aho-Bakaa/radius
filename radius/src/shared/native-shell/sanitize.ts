@@ -713,6 +713,7 @@ export function sanitizeNativeBrowserShellState(value: unknown): NativeBrowserSh
           {
             tabId,
             title: String(tab?.title ?? '').slice(0, 1_000),
+            ...(tab?.terminalTitleActive === true ? { terminalTitleActive: true as const } : {}),
             url: String(tab?.url ?? '').slice(0, 16_384),
             active: Boolean(tab?.active),
             pinned: Boolean(tab?.pinned),

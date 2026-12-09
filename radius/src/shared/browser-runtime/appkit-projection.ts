@@ -6,6 +6,8 @@ import { tabGroupProjectContext } from '../tabs/tab-project-context'
 import { buildSidebarGroupSectionMap } from '../tabs/sidebar-sections'
 import { getBrowserTabFaviconsForUrl, getTerminalPageFaviconDataUri } from '../tabs/page-favicon'
 import { tabOwnedTitleFromMetadata, tabOwnedTitleSource } from '../tabs/tab-owned-title'
+import { toUserFacingInternalPageUrl } from '../internal-pages/urls'
+import { parseRadiusCoreSurfaceUrl } from '../radius-core-surfaces'
 import {
   NATIVE_BROWSER_SHELL_PROTOCOL_VERSION,
   NATIVE_BROWSER_SHELL_SIDEBAR_MINIMUM_WIDTH,
@@ -128,8 +130,12 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
       const tab = states.get(tabId)
       const extra = supplemental?.tabs.find(tab => tab.tabId === tabId)
       const source = tabOwnedTitleSource(tab?.url, tab?.metadata)
-      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? tabOwnedTitleFromMetadata(tab?.url, tab?.metadata)
-        ?? (source ? source.defaultTitle : tab?.title || tab?.url || 'New Tab')
+      const terminalTitle = extra && extra.url === toUserFacingInternalPageUrl(tab?.url)
+        && (parseRadiusCoreSurfaceUrl(tab?.url)?.surfaceName === 'terminal' || (source && extra.terminalTitleActive))
+        ? extra.title.trim() || null : null
+      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? terminalTitle
+        ?? tabOwnedTitleFromMetadata(tab?.url, tab?.metadata)
+        ?? (source?.defaultTitle || tab?.title || tab?.url || 'New Tab')
       const theme = presentation.dark ? 'dark' : 'light'
       const image = favicons?.get(tabId)
       const candidates = image ? [image] : extra?.url === tab?.url ? extra?.favicons : tab?.favicons
