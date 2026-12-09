@@ -54,15 +54,30 @@ jobs:
           pnpm generate:agent-harness-manifests
           pnpm build:radius-cli
           pnpm exec electron-vite build
+
+      # build-internal-pages.cjs skips every page whose stamp matches its
+      # inputs, so a restored out/internal-pages turns the page builds into a
+      # no-op for changes that leave the renderer alone. The script prints the
+      # key from the same fingerprints, right before the build that reads them.
+      - name: Compute internal pages cache key
+        id: internal-pages-key
+        working-directory: radius
+        run: echo "key=$(node scripts/build-internal-pages.cjs --print-cache-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore internal pages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: radius/out/internal-pages
+          key: internal-pages-${{ runner.os }}-${{ steps.internal-pages-key.outputs.key }}
+
+      - name: Build internal pages and extensions
+        working-directory: radius
+        run: |
           pnpm build:internal-pages
           pnpm build:radius-webui-resources
           pnpm build:radius-core-extension
           pnpm build:pi-runtime-extension
           pnpm lint:release-packaging
-
-      - name: ESLint
-        working-directory: radius
-        run: pnpm lint:eslint
 
       - name: Unit & packaging tests
         working-directory: radius
@@ -74,6 +89,40 @@ jobs:
             test/oss/default-off.test.ts \
             test/workos-auth/callback-url.test.ts \
             test/tabs/tab-group-metadata*.test.ts
+
+  # ESLint reads only source files, so it runs beside the build instead of after it.
+  lint:
+    name: ESLint
+    if: >-
+      !(github.event_name == 'pull_request' &&
+        github.event.pull_request.user.login == 'releasekit-cloud[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-kit/version/'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.24.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: ESLint
+        working-directory: radius
+        run: pnpm lint:eslint
 
   chat-surface-tests:
     permissions:

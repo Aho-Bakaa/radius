@@ -157,6 +157,14 @@ function computePageFingerprint(pageName, sharedFp) {
   }
 }
 
+// CI caches out/internal-pages under this key. It hashes the same fingerprints
+// that decide freshness, so the key and the skip check cannot drift apart.
+function computeCacheKey(pageNames, sharedFp) {
+  // Every page shares one `shared` fingerprint, so hash it once.
+  const pages = pageNames.map((pageName) => [pageName, computePageFingerprint(pageName, null)])
+  return createHash('sha256').update(JSON.stringify({ shared: sharedFp, pages })).digest('hex')
+}
+
 function stampPath(pageName) {
   return path.join(internalPagesOut, pageName, STAMP_FILENAME)
 }
@@ -270,6 +278,10 @@ function flushPageOutput(result) {
 
 async function main() {
   const pages = discoverPages()
+  if (process.argv.includes('--print-cache-key')) {
+    console.log(computeCacheKey(pages, computeSharedFingerprint()))
+    return
+  }
   cleanupStaleOutputs(pages)
   if (pages.length === 0) {
     console.log('[internal-pages] no internal pages found')
