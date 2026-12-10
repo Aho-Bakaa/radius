@@ -79,7 +79,7 @@ async function readArchive(artifact, manifest, fetchImpl) {
   const local = process.env.RADIUS_AMIKA_ARCHIVE_DIR?.trim()
   if (local) return readFileSync(path.join(local, artifact.archive))
   const url = `${manifest.source}/${encodeURIComponent(artifact.tag)}/${artifact.archive}`
-  const response = await fetchImpl(url, { redirect: 'follow', signal: AbortSignal.timeout(120_000) })
+  const response = await fetchImpl(url, { redirect: 'follow', signal: globalThis.AbortSignal.timeout(120_000) })
   if (!response.ok) throw new Error(`Could not download ${artifact.archive}: HTTP ${response.status}`)
   return Buffer.from(await response.arrayBuffer())
 }

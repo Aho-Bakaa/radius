@@ -13,3 +13,15 @@ export function cloudAgentsBaseUrl(
   return null
 }
 
+
+/**
+ * Where the app gets the signed-in person's Amika token, which lets their Macs
+ * reach each other. On for everyone who is signed in, unlike cloud agents:
+ * `RADIUS_CLOUD_AGENTS_ENABLED=0` still turns it off, and
+ * `RADIUS_CLOUD_AGENTS_URL` still points it elsewhere.
+ */
+export function amikaControlPlaneUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+  if (env.RADIUS_CLOUD_AGENTS_ENABLED === '0' || env.RADIUS_AMIKA === '0') return null
+  const raw = env.RADIUS_CLOUD_AGENTS_URL?.trim()
+  return raw ? raw.replace(/\/$/, '') : DEFAULT_CLOUD_AGENTS_URL
+}

@@ -239,6 +239,24 @@ export type ProxyTokenResponse = {
   providers: CloudAgentProvider[]
 }
 
+/**
+ * Sent by a signed-in Radius desktop to obtain a short-lived Amika principal
+ * token scoped to that user's own Amika end-user (their other Macs).
+ * Requires a WorkOS Radius JWT with a live session.
+ */
+export type AmikaPrincipalTokenRequest = {
+  version: 1
+}
+
+export type AmikaPrincipalTokenResponse = {
+  version: 1
+  /** Amika principal token (`amk_pt_v1_...`); pass to the `amika` CLI as `AMIKA_API_KEY`. */
+  token: string
+  tokenId: string
+  /** Epoch milliseconds. */
+  expiresAt: number
+}
+
 /** Claims embedded in a GCP KMS-signed Scoped VM Token (ES256 JWT). */
 export type ScopedVmTokenClaims = {
   iss: string

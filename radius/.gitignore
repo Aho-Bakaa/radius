@@ -51,3 +51,4 @@ internal-pages.vite.config.d.ts
 # === OS junk ===
 .DS_Store
 Thumbs.db
+resources/amika/

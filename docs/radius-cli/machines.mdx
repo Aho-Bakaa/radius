@@ -59,6 +59,19 @@ same, including `--install`, `machine ls`, and `--on`. When your Amika sign-in
 lapses, Radius reports `needs_login` with the command to run:
 `amika auth login`.
 
+Where the Radius app signs in to Amika for you, there is nothing to run: the
+app holds a short-lived Amika token for the account signed in to Radius, scoped
+to your own Macs, and renews it while it is open. The CLI uses that token
+automatically. If it has lapsed, open Radius and check that you are signed in.
+An `AMIKA_API_KEY` already set in your environment is used instead, for people
+with their own Amika account.
+
+The Radius app ships with Amika's CLI and host daemon, so neither needs
+installing: on launch it places them under `~/.radius/tools` and registers this
+Mac's SSH key with Amika. A Mac started with `RADIUS_AMIKA_HOST=1` also makes
+itself reachable: Radius runs Amika's host daemon and creates the rig that
+stands for that Mac. Its files live under `~/.radius/amika/host`.
+
 ## See how each Mac is doing
 
 ```bash
