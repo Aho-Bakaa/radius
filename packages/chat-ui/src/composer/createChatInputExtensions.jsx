@@ -3,6 +3,7 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { Mention } from '@tiptap/extension-mention';
 import StarterKit from '@tiptap/starter-kit';
 import { ReactNodeViewRenderer } from '@tiptap/react';
+import { shouldAutoLinkComposerUrl } from './pastedLinks';
 const MentionWithPath = Mention.extend({
     addAttributes() {
         const parentAttrs = this.parent?.() || {};
@@ -234,6 +235,7 @@ export function createChatInputExtensions({ placeholder = '', mentionSuggestion,
                     'data-chat-composer-link': '',
                 },
                 openOnClick: false,
+                shouldAutoLink: shouldAutoLinkComposerUrl,
             },
         }),
         Placeholder.configure({

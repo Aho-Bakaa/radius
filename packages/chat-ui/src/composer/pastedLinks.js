@@ -1,5 +1,13 @@
 const PASTED_LINK_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+const EXPLICIT_WEB_LINK_PREFIX_PATTERN = /^(?:https?:\/\/|www\.)/i;
 const TRAILING_LINK_PUNCTUATION_PATTERN = /[),.;:!?]+$/;
+/**
+ * Only autolink typed tokens with an explicit web prefix so bare filenames
+ * like `README.md`, `setup.py`, or `main.rs` are not turned into `http://` links.
+ */
+export function shouldAutoLinkComposerUrl(url) {
+    return EXPLICIT_WEB_LINK_PREFIX_PATTERN.test(url);
+}
 function normalizePastedLinkHref(value) {
     const href = /^www\./i.test(value) ? `https://${value}` : value;
     try {

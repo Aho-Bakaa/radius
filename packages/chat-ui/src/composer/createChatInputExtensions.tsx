@@ -5,6 +5,8 @@ import { Mention } from '@tiptap/extension-mention'
 import StarterKit from '@tiptap/starter-kit'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 
+import { shouldAutoLinkComposerUrl } from './pastedLinks'
+
 type ChatInputExtensionsOptions = {
   placeholder?: string
   mentionSuggestion?: any
@@ -248,6 +250,7 @@ export function createChatInputExtensions({
           'data-chat-composer-link': '',
         },
         openOnClick: false,
+        shouldAutoLink: shouldAutoLinkComposerUrl,
       },
     }),
     Placeholder.configure({

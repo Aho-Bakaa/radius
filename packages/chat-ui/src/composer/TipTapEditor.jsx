@@ -6,7 +6,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { useToolHostContext } from '../tools/ToolHostContext';
 import { ComposerLinkMenu } from './ComposerLinkMenu';
 import { createComposerLinkDecorations } from './composerLinkDecorations';
-import { parsePastedLinkContent } from './pastedLinks';
+import { parsePastedLinkContent, shouldAutoLinkComposerUrl } from './pastedLinks';
 const MAX_HEIGHT_PX = 180;
 const BASE_HEIGHT_PX = 32;
 const READ_ONLY_MAX_HEIGHT_PX = 60;
@@ -34,6 +34,7 @@ function createDefaultExtensions(placeholder) {
                     'data-chat-composer-link': '',
                 },
                 openOnClick: false,
+                shouldAutoLink: shouldAutoLinkComposerUrl,
             },
         }),
         Placeholder.configure({

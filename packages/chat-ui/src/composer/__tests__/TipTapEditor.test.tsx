@@ -4,8 +4,10 @@ import * as React from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Editor } from '@tiptap/react'
+import { Editor as CoreEditor, type AnyExtension } from '@tiptap/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { createChatInputExtensions } from '../createChatInputExtensions'
 import {
   composerFileLinkFromHref,
   getEditorTextWithMarkdownLinks,
@@ -41,6 +43,7 @@ const mockUseEditor = vi.hoisted(() => vi.fn<(options: unknown) => typeof mockEd
 
 vi.mock('@tiptap/react', () => ({
   EditorContent: () => null,
+  ReactNodeViewRenderer: vi.fn(),
   useEditor: mockUseEditor,
 }))
 
@@ -349,5 +352,59 @@ describe('TipTapEditor', () => {
     options.onUpdate({ editor: mockEditor })
     expect(onChange).toHaveBeenCalledWith('')
     expect(onContentChange).toHaveBeenCalledWith({ text: '', html: '<p></p>' })
+  })
+
+  it('does not autolink typed filenames while still autolinking explicit web URLs', async () => {
+    await act(async () => {
+      root.render(<TipTapEditor value="" onChange={() => {}} />)
+    })
+    const defaultOptions = mockUseEditor.mock.calls.at(-1)?.[0] as {
+      extensions: AnyExtension[]
+    }
+
+    const extensionConfigs = [
+      { label: 'TipTapEditor default extensions', extensions: defaultOptions.extensions },
+      { label: 'createChatInputExtensions', extensions: createChatInputExtensions() },
+    ]
+
+    for (const { label, extensions } of extensionConfigs) {
+      const element = document.createElement('div')
+      document.body.append(element)
+      const coreEditor = new CoreEditor({ element, extensions })
+      try {
+        const typeOneCharacterAtATime = (text: string) => {
+          for (const character of text) {
+            coreEditor.view.dispatch(coreEditor.state.tr.insertText(character))
+          }
+        }
+        const collectLinks = () => {
+          const links: Array<{ text: string; href: string }> = []
+          coreEditor.state.doc.descendants((node) => {
+            if (!node.isText || !node.text) return
+            const linkMark = node.marks.find((mark) => mark.type.name === 'link')
+            if (linkMark && typeof linkMark.attrs.href === 'string') {
+              links.push({ text: node.text, href: linkMark.attrs.href })
+            }
+          })
+          return links
+        }
+
+        const typedPlainText = 'fix README.md setup.py main.rs open example.com '
+        typeOneCharacterAtATime(typedPlainText)
+        expect(collectLinks(), label).toEqual([])
+        expect(getEditorTextWithMarkdownLinks(coreEditor as unknown as Editor), label).toBe(typedPlainText)
+
+        coreEditor.commands.clearContent()
+        const typedUrls = 'visit https://example.com/x and www.example.com '
+        typeOneCharacterAtATime(typedUrls)
+        expect(collectLinks(), label).toEqual([
+          { text: 'https://example.com/x', href: 'https://example.com/x' },
+          { text: 'www.example.com', href: 'http://www.example.com' },
+        ])
+      } finally {
+        coreEditor.destroy()
+        element.remove()
+      }
+    }
   })
 })
