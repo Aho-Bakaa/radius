@@ -42,6 +42,8 @@ export type ChatTabDisplayState = ChatTabConversationLookupState & {
   diffStatsByTabId?: Record<number, { additions: number; deletions: number } | undefined>
   faviconBadgeColor?: string | null
   faviconTheme?: BrowserTabFaviconTheme | null
+  /** The agent mark for the tab being derived; replaces the idle Radius logo. */
+  agentFavicon?: string | null
   projectsById?: Record<string, { id: string; label: string; rootPath: string }>
   tabExtrasById?: Record<number, ChatTabDisplayExtras | undefined>
 }
@@ -234,7 +236,7 @@ export function deriveChatTabDisplayMetadata(
     return {
       displayTitle: DEFAULT_CHAT_CHROME_TITLE,
       displayTitleSource: 'chat',
-      faviconOverride: getRadiusInternalPageFaviconDataUri(faviconTheme),
+      faviconOverride: state.agentFavicon || getRadiusInternalPageFaviconDataUri(faviconTheme),
     }
   }
 
@@ -242,9 +244,9 @@ export function deriveChatTabDisplayMetadata(
   const faviconStatus = conversation ? state.conversationFaviconStatusById?.[chatId] ?? null : null
   const hoverPreviewText = conversation ? state.conversationHoverPreviewTextById?.[chatId]?.trim() || null : null
   const faviconOverride = !faviconStatus
-    ? conversation?.lastMessageAt
+    ? state.agentFavicon || (conversation?.lastMessageAt
       ? getChatPageConversationFaviconDataUri(faviconTheme)
-      : getRadiusInternalPageFaviconDataUri(faviconTheme)
+      : getRadiusInternalPageFaviconDataUri(faviconTheme))
     : null
   return {
     displayTitle: conversation

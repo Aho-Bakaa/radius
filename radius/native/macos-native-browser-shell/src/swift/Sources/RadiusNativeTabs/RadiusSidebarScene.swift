@@ -83,14 +83,10 @@ public enum RadiusSidebarSceneBuilder {
         ? CGFloat(metrics.emptyPinnedSectionHeight + metrics.projectsHeaderEmptyMargin)
         : max(0, pinnedSectionHeight - 6))
 
-    let pinnedGroupIds = Set(state.tabGroups.filter(\.pinned).map(\.id))
+    // Wrecking ball: the sidebar is one "Tabs" root. Every folder (tab group)
+    // and loose tab shares a single list in native order; there is no Projects
+    // section, boundary, Tabs header or New Tab row.
     let scrollBaseRows = baseRows.filter { $0.kind != .pinnedTab }
-    let pinnedGroupRows = scrollBaseRows.filter { row in
-      row.groupId.map(pinnedGroupIds.contains) == true
-    }
-    let normalRows = scrollBaseRows.filter { row in
-      row.groupId.map(pinnedGroupIds.contains) != true
-    }
     let sectionsByGroupId = state.tabSections.reduce(into: [String: RadiusNativeTabSection]()) {
       result, section in
       for groupId in section.groupIds where result[groupId] == nil {
@@ -99,40 +95,9 @@ public enum RadiusSidebarSceneBuilder {
     }
 
     var rows: [RadiusTabPresentationItem] = []
-    var chromeItems: [RadiusSidebarChromeItem] = []
-    // The Projects header is the first item in the scrolling document.
+    let chromeItems: [RadiusSidebarChromeItem] = []
+    // The root header is the first item in the scrolling document.
     var y = CGFloat(metrics.projectsHeaderHeight)
-
-    func appendChrome(
-      id: String,
-      kind: RadiusSidebarChromeKind,
-      height: Double,
-      title: String = "",
-      sectionId: String? = nil,
-      collapsed: Bool = false,
-      enabled: Bool = true,
-      leftInset: Double? = nil,
-      rightInset: Double? = nil
-    ) {
-      let left = CGFloat(leftInset ?? metrics.normalLeftInset)
-      let right = CGFloat(rightInset ?? metrics.normalRightInset)
-      chromeItems.append(
-        RadiusSidebarChromeItem(
-          id: id,
-          kind: kind,
-          frame: CGRect(
-            x: left,
-            y: y,
-            width: max(0, contentWidth - left - right),
-            height: CGFloat(height)
-          ),
-          title: title,
-          sectionId: sectionId,
-          collapsed: collapsed,
-          enabled: enabled
-        ))
-      y += CGFloat(height) + CGFloat(metrics.rowSpacing)
-    }
 
     func appendRows(_ source: [RadiusTabPresentationItem]) {
       // A newly attached worktree can follow another project's group in the
@@ -162,78 +127,29 @@ public enum RadiusSidebarSceneBuilder {
       }
     }
 
-    if !state.projectsCollapsed {
-      if pinnedGroupRows.isEmpty {
-        appendChrome(
-          id: "projects-empty",
-          kind: .projectsEmpty,
-          height: metrics.projectsEmptyRowHeight,
-          title: "Add a project"
-        )
-      } else {
-        appendRows(pinnedGroupRows)
-      }
-    }
-    appendChrome(
-      id: "projects-tabs-boundary",
-      kind: .projectsBoundary,
-      height: metrics.projectsBoundaryHeight
-    )
-    appendChrome(
-      id: "tabs-header",
-      kind: .tabsHeader,
-      height: metrics.tabsHeaderHeight,
-      title: "Tabs",
-      enabled: !clearTabsPending && hasClearableTabs(in: state),
-      leftInset: 0,
-      rightInset: 0
-    )
-    y += CGFloat(metrics.rowSpacing)
+    appendRows(scrollBaseRows)
+    y += CGFloat(metrics.listBottomInset)
 
-    let newTabFirst = style == .sidebarBrowser
-    if newTabFirst {
-      appendChrome(id: "new-tab", kind: .newTab, height: metrics.rowHeight, title: "New Tab")
-    }
-    let normalListStart = y
-    appendRows(normalRows)
-    if y > normalListStart {
-      y += max(0, CGFloat(metrics.listBottomInset - metrics.rowSpacing))
-    }
-    if !newTabFirst { appendChrome(
-      id: "new-tab",
-      kind: .newTab,
-      height: metrics.rowHeight,
-      title: "New Tab"
-    ) }
-    y += max(0, CGFloat(metrics.sidebarFooterHeight - metrics.rowHeight - metrics.rowSpacing))
-
-    let groupsById = state.tabGroups.reduce(into: [String: RadiusNativeTabGroup]()) {
-      if $0[$1.id] == nil { $0[$1.id] = $1 }
-    }
+    // Folders are flat: a thin label over ordinary rows, with no recessed card.
+    // Each folder still has a surface, which draws nothing: its bottom edge is
+    // the drawer edge that the folder's rows are clipped to while it opens or
+    // closes.
     let rowsByGroupID = rows.reduce(into: [String: [RadiusTabPresentationItem]]()) { result, row in
       if let groupID = row.groupId, row.kind != .groupSpacer { result[groupID, default: []].append(row) }
     }
+    var surfacedGroupIDs = Set<String>()
     let groupSurfaces = state.tabGroups.compactMap { group -> RadiusTabGroupSurface? in
-      guard groupsById[group.id] != nil else { return nil }
-      let groupRows = rowsByGroupID[group.id] ?? []
-      guard let first = groupRows.first, let last = groupRows.last else { return nil }
-      let bottomPadding =
-        last.kind == .groupHeader
-        ? 0
-        : CGFloat(metrics.groupSurfaceBottomPadding(collapsed: first.collapsed))
+      guard surfacedGroupIDs.insert(group.id).inserted,
+        let groupRows = rowsByGroupID[group.id],
+        let first = groupRows.first, let last = groupRows.last else { return nil }
       return RadiusTabGroupSurface(
         id: "group-surface:\(group.id)",
         groupId: group.id,
         frame: CGRect(
           x: CGFloat(metrics.normalLeftInset),
           y: first.frame.minY,
-          width: max(
-            0,
-            contentWidth
-              - CGFloat(metrics.normalLeftInset)
-              - CGFloat(metrics.groupHeaderRightInset)
-          ),
-          height: last.frame.maxY - first.frame.minY + bottomPadding
+          width: max(0, contentWidth - CGFloat(metrics.normalLeftInset) - CGFloat(metrics.groupHeaderRightInset)),
+          height: last.frame.maxY - first.frame.minY
         ),
         active: group.tabIds.contains(state.activeTabId ?? -1)
       )

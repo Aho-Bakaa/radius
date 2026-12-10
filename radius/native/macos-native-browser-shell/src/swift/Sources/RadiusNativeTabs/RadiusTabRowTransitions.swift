@@ -115,7 +115,11 @@ final class RadiusTabRowTransitions {
         // Retire at the current presentation, including an interrupted insert.
         // Sliding toward the previous slot's target adds travel in the opposite
         // direction to the survivors' reflow. Explicit drag landing keeps its path.
-        let destination = ordinaryMutation ? row.frame : to
+        // A closing folder's chats also drift up under the folder name.
+        let drawer = groupTransition && configuration.rowEasing == .disclosure
+        let destination = drawer
+          ? row.frame.offsetBy(dx: 0, dy: -CGFloat(RadiusNativeMotionConfiguration.groupDisclosureRowTravel))
+          : ordinaryMutation ? row.frame : to
         removals[id] = Removal(row: row, token: nextToken, destination: destination)
         finishRemoval(id: id, row: row, destination: destination, animated: animated,
           durationMilliseconds: durationMilliseconds, configuration: configuration, fadeDuration: fadeDuration, remove: remove)

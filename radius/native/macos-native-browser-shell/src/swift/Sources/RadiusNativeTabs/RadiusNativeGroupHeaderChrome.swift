@@ -65,12 +65,23 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
     nameGeneration = group.nameGeneration
     // Match production exactly. Managed/kind flags do not establish a project.
     project = group.projectId?.isEmpty == false
-    let identity = project ? (emoji: nil as String?, text: group.name) : Self.splitIdentity(group.name)
-    identityEmoji = identity.emoji; displayTitle = identity.text
-    worktree = project && group.workspaceKind == "worktree"
+    // Wrecking ball: every group is a plain folder. The thin header shows the
+    // whole name behind one tiny folder glyph; there is no emoji identity,
+    // favicon preview, worktree mark or project menu.
+    identityEmoji = nil; displayTitle = group.name
+    worktree = false
     self.preview = preview
-    self.projectMenuSectionID = project ? projectMenuSectionID : nil
+    self.projectMenuSectionID = nil
   }
+
+  /// Ink size of the folder glyph in front of the folder's name.
+  static let folderGlyphSize: CGFloat = 11
+  /// Gap between the folder glyph's ink and the name.
+  static let folderGlyphTitleGap: CGFloat = 5
+  static let titleFontSize: CGFloat = 11
+  static let titleLineHeight: CGFloat = 15
+  static let controlSize: CGFloat = 20
+  static let controlSpacing: CGFloat = 20
 
   var showsProjectMenu: Bool { projectMenuSectionID != nil }
 
@@ -108,18 +119,20 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
   var projectMenuLabel: String { "Project settings for \(title)" }
 
   var leadingGlyph: RadiusNativeTabChromeGlyph? {
-    // Stable favicon identity on the left; the dedicated right-hand control
-    // owns disclosure in both states instead of swapping icon and chevron.
-    project ? (collapsed ? .folderClosed : .folderOpen) : nil
+    // Wrecking ball: a folder is a bare name, flush with the tab icons' left
+    // edge. The right-hand chevron owns disclosure.
+    nil
   }
-  var leadingSize: CGFloat { project ? 16 : 17 }
-  var leadingStroke: CGFloat { project ? 1.9 : 2.4 }
-  var trailingGlyph: RadiusNativeTabChromeGlyph { project ? .squarePen : .groupClose }
-  var trailingSize: CGFloat { project ? 14 : 16 }
-  var trailingStroke: CGFloat { project ? 2.1 : 2.4 }
-  var trailingCommand: RadiusNativeGroupCommand { project ? .newTabInGroup : .closeGroup }
-  var toggleLabel: String { collapsed ? "Expand tab group" : "Collapse tab group" }
-  var trailingLabel: String { project ? "New tab in project group" : "Close tab group" }
+  var leadingSize: CGFloat { Self.folderGlyphSize }
+  var leadingStroke: CGFloat { 2.2 }
+  /// The generated glyph set has no plus: the close cross turned 45° is one.
+  var trailingGlyph: RadiusNativeTabChromeGlyph { .groupClose }
+  var trailingRotation: Double { .pi / 4 }
+  var trailingSize: CGFloat { 13 }
+  var trailingStroke: CGFloat { 2.2 }
+  var trailingCommand: RadiusNativeGroupCommand { .newTabInGroup }
+  var toggleLabel: String { collapsed ? "Expand folder" : "Collapse folder" }
+  var trailingLabel: String { "New chat in folder" }
   var disclosureRotation: Double { collapsed ? -.pi / 2 : 0 }
 
   func activationIdentity(for command: RadiusNativeGroupCommand) -> String {
@@ -137,43 +150,25 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
                 appearance: RadiusNativeTabAppearance = .radiusDefaults,
                 naturalTitleWidth: CGFloat? = nil) -> RadiusNativeGroupHeaderGeometry {
     let y = bounds.midY, right = bounds.maxX
-    // Center the smaller folder/disclosure glyph on the ordinary favicon
-    // column, keeping its full click target and the same text starting edge.
     let normal = RadiusTabChromeLayoutEngine.layout(bounds: CGRect(origin: .zero, size: bounds.size),
       variant: .normal, appearance: appearance)
-    let leading = CGRect(x: bounds.minX + normal.iconFrame.midX - 13, y: y - 12, width: 26, height: 24)
-    let titleX = bounds.minX + normal.titleFrame.minX
-    // Group close and project New Chat share the section plus's centerline,
-    // correcting for the rows' outer insets without changing the click targets.
-    // Reserve the full action columns before clamping the title's measured width.
+    // No folder glyph: the name starts on the tab icons' left edge.
+    let control = Self.controlSize
+    let leading = CGRect.zero
+    let titleX = bounds.minX + normal.iconFrame.minX
+    // New Chat shares the tab rows' close column; the chevron sits beside it.
+    // Both stay at the trailing edge, as in a session list, not after the name.
     let actionCenterInset = CGFloat(metrics.normalRightInset - metrics.groupHeaderRightInset)
       + RadiusNativeProjectSectionControls.actionCenterRightInset
-    let trailing = CGRect(x: right - actionCenterInset - 11, y: y - 11, width: 22, height: 22)
-    let actionColumn = trailing.offsetBy(
-      dx: -RadiusNativeProjectSectionControls.actionCenterSpacing, dy: 0)
-    let projectMenu = showsProjectMenu ? actionColumn : .zero
-    var disclosure = showsProjectMenu ? actionColumn.offsetBy(
-      dx: -RadiusNativeProjectSectionControls.actionCenterSpacing, dy: 0) : actionColumn
-    // Optically align the arrow and its hover surface with the title text.
-    disclosure = disclosure.offsetBy(dx: 0, dy: 2)
-    let titleEnd = disclosure.minX
-    var badge = worktree ? CGRect(x: titleEnd - 18, y: y - 7, width: 14, height: 14) : .zero
-    // A centered chevron already has padding inside its button. Let that
-    // padding separate it from the title; badges and menus keep their gap.
-    let titleGap: CGFloat = worktree ? 4 : 0
-    let maximumTitleWidth = max(0, (worktree ? badge.minX : titleEnd) - titleGap - titleX)
-    var titleWidth = maximumTitleWidth
-    if let naturalTitleWidth {
-      titleWidth = min(maximumTitleWidth, max(0, naturalTitleWidth))
-      // Disclosure follows visible title content (including the worktree mark),
-      // not the row's trailing edge. The project settings menu remains fixed.
-      let unusedWidth = maximumTitleWidth - titleWidth
-      disclosure = disclosure.offsetBy(dx: -unusedWidth, dy: 0)
-      if worktree { badge = badge.offsetBy(dx: -unusedWidth, dy: 0) }
-    }
+    // The chevron owns the tab rows' close column; New Chat sits to its left.
+    let disclosure = CGRect(x: right - actionCenterInset - control / 2, y: y - control / 2,
+      width: control, height: control)
+    let trailing = disclosure.offsetBy(dx: -Self.controlSpacing, dy: 0)
+    let maximumTitleWidth = max(0, trailing.minX - 2 - titleX)
+    let titleWidth = naturalTitleWidth.map { min(maximumTitleWidth, max(0, $0)) } ?? maximumTitleWidth
     return .init(leading: leading, title: CGRect(x: titleX, y: bounds.minY,
       width: titleWidth, height: bounds.height),
-      disclosure: disclosure, projectMenu: projectMenu, trailing: trailing, worktree: badge)
+      disclosure: disclosure, projectMenu: .zero, trailing: trailing, worktree: .zero)
   }
 }
 
@@ -234,11 +229,12 @@ final class RadiusNativeGroupSurfaceView: NSView {
   func applyEnvironment(reduceTransparency: Bool, increaseContrast: Bool) {
     let opaque = reduceTransparency || increaseContrast
     CATransaction.begin(); CATransaction.setDisableActions(true)
-    layer?.backgroundColor = RadiusNativeGroupHeaderPalette.container(dark: dark, opaque: opaque).chromeCGColor
-    layer?.borderColor = (increaseContrast
-      ? RadiusNativeGroupHeaderPalette.primary(dark: dark).withAlpha(0.45)
-      : RadiusNativeGroupHeaderPalette.border(dark: dark)).chromeCGColor
-    layer?.borderWidth = increaseContrast ? 1 : 0.5
+    // Wrecking ball: folders are flat. The surface stays as invisible geometry
+    // (the drawer edge for open and close); it paints no card and no border.
+    _ = opaque
+    layer?.backgroundColor = nil
+    layer?.borderColor = nil
+    layer?.borderWidth = 0
     layer?.shadowOpacity = 0
     CATransaction.commit()
   }

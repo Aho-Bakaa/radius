@@ -1016,6 +1016,10 @@ export function registerNativeBrowserShellHandlers(options: {
         const visible = new Set(next.singlePaneLayout.enabled
           ? [next.singlePaneLayout.targetWebContentsId] : slot ? leaves(slot.root) : [])
         if (next.browserContentHidden || next.contentFullscreen) return []
+        // Wrecking ball: the sidebar does not wait for a new chat's page. The
+        // row appears at once; the page follows when its document is ready.
+        // RADIUS_WB_HOLD_SIDEBAR=1 restores the old all-at-once presentation.
+        if (process.env.RADIUS_WB_HOLD_SIDEBAR !== '1') return []
         return next.tabs.flatMap(tab => {
           if (!visible.has(tab.tabId)) return []
           const seed = readChatCreationSeed(tab.url)

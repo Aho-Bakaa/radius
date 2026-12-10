@@ -121,6 +121,8 @@ export class WindowWarmSurface {
   promote(options: Record<string, unknown>): boolean {
     return this.promoteTab(options) !== null
   }
+  /** Whether a prepared page could be promoted right now. */
+  hasAvailable(): boolean { return this.availableId !== null && this.keeper !== undefined && this.port.authorized() }
   promoteTab(options: Record<string, unknown>): number | null {
     this.refresh()
     const id = this.availableId, keeper = this.keeper

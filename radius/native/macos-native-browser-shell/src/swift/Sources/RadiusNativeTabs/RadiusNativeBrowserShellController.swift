@@ -341,12 +341,12 @@ private final class RadiusNativeProjectsHeaderView: NSView, RadiusNativeSidebarP
     addButton.imagePosition = .imageOnly
     addButton.image = NSImage(
       systemSymbolName: "plus.circle",
-      accessibilityDescription: "Add project"
+      accessibilityDescription: "New folder"
     )
     addButton.target = self
     addButton.action = #selector(addPressed)
-    RadiusNativeTooltip.install(on: addButton, title: "Add project")
-    addButton.setAccessibilityLabel("Add project")
+    RadiusNativeTooltip.install(on: addButton, title: "New folder")
+    addButton.setAccessibilityLabel("New folder")
     addButton.setAccessibilityIdentifier("radius.native-shell.add-project")
     addSubview(addButton)
 
@@ -403,21 +403,17 @@ private final class RadiusNativeProjectsHeaderView: NSView, RadiusNativeSidebarP
     spinner.frame = CGRect(x: bounds.width - 27, y: 8, width: 14, height: 14)
   }
 
-  @objc private func togglePressed() { onToggle?() }
+  @objc private func togglePressed() {}
   @objc private func addPressed() { if !addingProject { onAdd?() } }
 
   private func updatePresentation() {
-    toggleButton.title = "Projects"
+    // Wrecking ball: one "Tabs" root. Its plus creates a folder; the title is
+    // a label, not a section disclosure.
+    toggleButton.title = "Tabs"
     toggleButton.font = .systemFont(ofSize: CGFloat(visualStyle.headerFontSize), weight: .regular)
     toggleButton.contentTintColor = visualStyle.secondaryText(dark: dark).nsColor
-    toggleButton.image =
-      hovered || toggleButton.hasKeyboardFocus || alwaysShowsDisclosure
-      ? NSImage(
-        systemSymbolName: collapsed ? "chevron.right" : "chevron.down",
-        accessibilityDescription: collapsed ? "Expand projects" : "Collapse projects"
-      )
-      : nil
-    toggleButton.setAccessibilityLabel(collapsed ? "Expand projects" : "Collapse projects")
+    toggleButton.image = nil
+    toggleButton.setAccessibilityLabel("Tabs")
     addButton.contentTintColor = visualStyle.secondaryText(dark: dark).nsColor
     addButton.isHidden = addingProject
     addButton.isEnabled = !addingProject
@@ -754,6 +750,8 @@ private final class RadiusNativeSplitSegmentView: RadiusNativeInteractiveView, R
 
     titleLabel.lineBreakMode = .byClipping
     titleLabel.lineBreakMode = .byTruncatingTail
+    // Optical centring: lowercase-heavy titles read low at the geometric centre.
+    titleLabel.verticalLift = 1
     addSubview(titleLabel)
     titleLabel.onEditingChanged = { [weak self] in self?.updatePresentation() }
 
@@ -1974,7 +1972,8 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
     statusView.setPresented(supportsAudio && (tab?.audible == true || tab?.muted == true),
       animated: supportsAudio)
 
-    updateBackground(animated: animated)
+    // Wrecking ball: hover and selection fills land on the next frame.
+    updateBackground(animated: false)
   }
 
   private func updateFaviconStack() {
@@ -2341,6 +2340,9 @@ final class RadiusNativeBrowserShellController: NSObject {
   private lazy var rowTransitions = RadiusTabRowTransitions(driver: motionCoordinator)
   private let disclosureClip = RadiusSidebarDisclosureClip()
   private var disclosureClipActive = false
+  /// The selected chat of a folder that is closing: its selection pill stays
+  /// with it, fading under the drawer edge, until the drawer finishes.
+  private weak var disclosureRetiringSelectionRow: RadiusNativeTabRowView?
   private lazy var chromeTransitions = RadiusTabRowTransitions(driver: motionCoordinator)
 
   private var rowViews: [String: RadiusNativeTabRowView] = [:]
@@ -8849,7 +8851,9 @@ final class RadiusNativeBrowserShellController: NSObject {
         // A brand-new member has no previous position to morph from. Fade it
         // into its accepted slot; only existing members and their new header move.
         if item.kind == .tab || item.kind == .pinnedTab {
-          return .insert(id: id, from: to, to: to)
+          // An opening folder's chats drift down from under the folder name.
+          let travel = groupDisclosure ? CGFloat(RadiusNativeMotionConfiguration.groupDisclosureRowTravel) : 0
+          return .insert(id: id, from: to.offsetBy(dx: 0, dy: -travel), to: to)
         }
         guard item.kind == .groupHeader,
           let groupID = item.groupId, let source = groupSourceFrames[groupID] else { return instruction }
@@ -9234,11 +9238,21 @@ final class RadiusNativeBrowserShellController: NSObject {
       selectionGlide.select(id: active.id, frame: row.selectionFrame(in: sidebarPageView),
         pinned: active.kind == .pinnedTab,
         cornerRadius: CGFloat(active.kind == .pinnedTab ? metrics.pinnedTileCornerRadius : metrics.rowCornerRadius),
-        dark: dark, appearance: style.appearance, animated: animated, reducedMotion: reducedMotion)
+        // Wrecking ball: switching tabs is instant. The pill never glides.
+        dark: dark, appearance: style.appearance, animated: false, reducedMotion: reducedMotion)
+    } else if disclosureClipActive, selectionGlide.selectedID != nil, let row = selectionRow,
+      row.superview != nil, rowTransitions.isRemoving(row, id: row.item.id) {
+      disclosureRetiringSelectionRow = row
+      selectionRow = nil
     } else {
       selectionRow = nil
+      disclosureRetiringSelectionRow = nil
+      selectionGlide.documentSurface.alphaValue = 1
       selectionGlide.clear()
     }
+    // The pill of a chat that is fading in or out shares that chat's opacity
+    // from the first frame, not from the first clock tick.
+    if disclosureClipActive { refreshDisclosureClip() }
   }
 
   private func refreshSelectionGlideGeometry() {
@@ -9281,7 +9295,7 @@ final class RadiusNativeBrowserShellController: NSObject {
   private func refreshSelectionFillOcclusion() {
     var next: [RadiusNativeTabRowView] = []
     if selectionGlide.selectedID != nil {
-      for case let row? in [selectionRow, pointerHoveredRow]
+      for case let row? in [selectionRow, disclosureRetiringSelectionRow, pointerHoveredRow]
         where row.selectionManagedExternally && !next.contains(where: { $0 === row }) {
         next.append(row)
       }
@@ -9536,6 +9550,9 @@ final class RadiusNativeBrowserShellController: NSObject {
     disclosureClipActive = false
     motionCoordinator.afterRowClockAdvance = nil
     disclosureClip.clear()
+    if disclosureRetiringSelectionRow != nil, selectionRow == nil { selectionGlide.clear() }
+    disclosureRetiringSelectionRow = nil
+    selectionGlide.documentSurface.alphaValue = 1
   }
 
   private func refreshDisclosureClip() {
@@ -9546,12 +9563,24 @@ final class RadiusNativeBrowserShellController: NSObject {
     }
     disclosureClip.update(groupBackgroundViews.map { groupId, surface in
       let rows = rowsByGroup[groupId] ?? []
-      let anchor = rows.first {
-        $0.item.kind == .tab && $0.item.active && !rowTransitions.isRemoving($0, id: $0.item.id)
+      // A collapsed folder keeps no chat, so every row belongs to the drawer.
+      let anchor: RadiusNativeTabRowView? = nil
+      // The selection pill is drawn outside its row: give it the row's band,
+      // opacity and position so it opens and closes with the chat it marks.
+      let pillRow = disclosureRetiringSelectionRow ?? selectionRow
+      let pill = selectionGlide.documentSurface
+      if let pillRow, pillRow.item.groupId == groupId, pillRow.superview != nil, !pill.isHidden {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        pill.alphaValue = pillRow.alphaValue
+        if pillRow === disclosureRetiringSelectionRow, let host = pill.superview {
+          pill.frame = host.convert(pillRow.selectionFrame(in: sidebarPageView), from: sidebarPageView)
+        }
+        CATransaction.commit()
       }
       return .init(surface: surface, header: rows.first { $0.item.kind == .groupHeader }, anchor: anchor,
         members: rows.filter { $0.item.kind != .groupHeader && $0 !== anchor }.map {
-          .init(row: $0, companions: $0.detachedBackgroundView.map { [$0] } ?? [])
+          .init(row: $0, companions: ($0.detachedBackgroundView.map { [$0] } ?? [])
+            + ($0 === pillRow && !pill.isHidden ? [pill] : []))
         })
     })
   }
@@ -9972,11 +10001,8 @@ final class RadiusNativeBrowserShellController: NSObject {
       let projectsHeaderTop =
         sidebarScene?.projectsHeaderTop
         ?? CGFloat(metrics.sidebarHeaderHeight + metrics.emptyPinnedSectionHeight)
-      let boundaryMaxY =
-        chromeViews["projects-tabs-boundary"]
-        .map { $0.convert($0.bounds, to: rootView).maxY }
-        ?? projectsHeaderTop
-        + CGFloat(metrics.projectsHeaderHeight + metrics.projectsBoundaryHeight)
+      // No Projects band: nothing below the root header pins a group or tab.
+      let boundaryMaxY = projectsHeaderTop
       guard
         let decision = tabPlacementMachine.update(
           point: pointInRoot,
@@ -11143,10 +11169,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     let projectsHeaderTop =
       sidebarScene?.projectsHeaderTop
       ?? CGFloat(metrics.sidebarHeaderHeight + metrics.emptyPinnedSectionHeight)
-    let boundaryMaxY =
-      chromeViews["projects-tabs-boundary"]
-      .map { $0.convert($0.bounds, to: rootView).maxY }
-      ?? projectsHeaderTop + CGFloat(metrics.projectsHeaderHeight + metrics.projectsBoundaryHeight)
+    let boundaryMaxY = projectsHeaderTop
     return RadiusTabDropResolver.tabDrop(
       source: source,
       point: point,
@@ -11167,10 +11190,8 @@ final class RadiusNativeBrowserShellController: NSObject {
       dragCanonicalItems.isEmpty
       ? presentationItemsInRootCoordinates()
       : dragCanonicalItems
-    let boundaryMaxY =
-      chromeViews["projects-tabs-boundary"]
-      .map { $0.convert($0.bounds, to: rootView).maxY }
-      ?? CGFloat(metrics.sidebarHeaderHeight + metrics.projectsHeaderHeight)
+    let boundaryMaxY = sidebarScene?.projectsHeaderTop
+      ?? CGFloat(metrics.sidebarHeaderHeight + metrics.emptyPinnedSectionHeight)
     return RadiusTabDropResolver.groupDrop(
       source: source,
       point: point,

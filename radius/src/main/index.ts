@@ -5301,7 +5301,9 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
             const service = nativeWindowNewtabServices.get(createdWindow.id)
             if (!service) return null
             const target = resolveInternalPageAlias(withProfileNewtabOverride(currentProfile())?.newtabOverride?.url ?? NEWTAB_URL)
-            if (stripNewtabPresentationSeedFromUrl(resolveInternalPageAlias(url)) !== stripNewtabPresentationSeedFromUrl(target)) return null
+            if (stripNewtabPresentationSeedFromUrl(resolveInternalPageAlias(url)) !== stripNewtabPresentationSeedFromUrl(target)) {
+              return null
+            }
             return service.surface.promoteTab({ highlighted: true })
           },
           workspace: async request => (await import('./browser-runtime/window-workspace-policy')).resolveWindowWorkspace(request),
@@ -5545,6 +5547,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
     },
   })
   browserWindowRuntimes.set(createdWindow.id, runtime)
+  runtime.chatWarmAvailable = () => nativeWindowNewtabServices.get(createdWindow.id)?.surface.hasAvailable() === true
   onWindowClosed(createdWindow, () => { void undo?.then(service => service.dispose(), () => {}) })
   const agents = new NativeAgentTabsService({
     read: () => (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot(), execute: command => runtime.session.execute(command),
@@ -9342,8 +9345,9 @@ app.whenReady().then(async () => {
         if (!window) return
         const runtime = browserWindowRuntimes.get(window.id)
         if (runtime && !isBrowserTabShortcutTerminalFocused(window.id)) {
-          void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: 'new-tab' })
-            .catch(error => console.error('[main-omnibox]', error))
+          // Wrecking ball: Cmd+T is a new chat in the current folder.
+          void runtime.openChatInCurrentFolder()
+            .catch(error => console.error('[main-new-chat]', error))
           return
         }
         // AppKit windows open the command palette without creating a tab.
@@ -9367,6 +9371,14 @@ app.whenReady().then(async () => {
           return
         }
         scheduleNativeBlankBrowserTabShortcut(window)
+      },
+      'tabs.new-web': (options) => {
+        const window = focusedBrowserShellWindowForShortcut(options)
+        if (!window) return
+        const runtime = browserWindowRuntimes.get(window.id)
+        if (!runtime) { dispatchBrowserShortcut('tabs.new-web', { source: options.source, targetWindow: window }); return }
+        void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: 'new-tab' })
+          .catch(error => console.error('[main-omnibox]', error))
       },
       'address-bar.focus': (options) => {
         const window = focusedBrowserShellWindowForShortcut(options)

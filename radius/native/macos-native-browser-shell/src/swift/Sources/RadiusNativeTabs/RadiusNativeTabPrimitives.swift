@@ -36,6 +36,8 @@ class RadiusNativeTabLabel: RadiusNativeTextView {
   var textColor = NSColor.labelColor { didSet { needsDisplay = true } }
   var lineBreakMode: NSLineBreakMode = .byClipping { didSet { needsDisplay = true } }
   var lineHeight: CGFloat = 18 { didSet { needsDisplay = true } }
+  /// Optical correction: raises the text above the geometric centre of its box.
+  var verticalLift: CGFloat = 0 { didSet { needsDisplay = true } }
 
   override var isFlipped: Bool { true }
   override var isOpaque: Bool { false }
@@ -53,7 +55,7 @@ class RadiusNativeTabLabel: RadiusNativeTextView {
     guard !stringValue.isEmpty, !bounds.isEmpty else { return }
     let lineRect = CGRect(
       x: 0,
-      y: floor((bounds.height - lineHeight) / 2),
+      y: floor((bounds.height - lineHeight) / 2) - verticalLift,
       width: bounds.width,
       height: lineHeight
     )

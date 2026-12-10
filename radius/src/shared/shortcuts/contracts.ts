@@ -103,6 +103,7 @@ export type BrowserShortcutId =
   | `custom.${string}`
   // Tabs
   | 'tabs.new'
+  | 'tabs.new-web'
   | 'tabs.new-in-active-group'
   | 'tabs.close'
   | 'tabs.reopen-closed'
@@ -304,11 +305,18 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
   {
     id: 'tabs.new',
     accelerator: 'CommandOrControl+T',
-    label: 'New Tab',
-    description: 'Create a new tab.',
+    label: 'New Chat',
+    description: 'Open a new chat in the current folder.',
     category: 'file',
     target: 'main',
     menu: { menuId: 'file', order: 10 },
+  },
+  {
+    id: 'tabs.new-web',
+    accelerator: 'CommandOrControl+Alt+T',
+    label: 'New Web Tab',
+    description: 'Search or enter an address for a new web tab in the current folder.',
+    category: 'file',
   },
   {
     id: 'tabs.new-in-active-group',

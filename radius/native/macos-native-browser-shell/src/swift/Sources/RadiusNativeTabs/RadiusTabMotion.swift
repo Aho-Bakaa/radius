@@ -59,7 +59,9 @@ extension RadiusRowEasing {
   var bezier: Bezier<Double> {
     switch self {
     case .standard: Bezier<Double>(x1: 0.22, y1: 1, x2: 0.36, y2: 1)
-    case .disclosure: Bezier<Double>(x1: 0.2, y1: 0, x2: 0, y2: 1)
+    // Eases in and out: the first frames must not carry most of the travel,
+    // or a one-chat folder reads as a pop rather than a drawer.
+    case .disclosure: Bezier<Double>(x1: 0.4, y1: 0, x2: 0.2, y2: 1)
     }
   }
 }

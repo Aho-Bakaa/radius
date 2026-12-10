@@ -234,13 +234,9 @@ public enum RadiusTabLayoutEngine {
         tabIds: [Int],
         group: RadiusNativeTabGroup?
       )] = (slotsByGroupID[group.id] ?? []).compactMap { candidate in
-        // Collapse hides siblings, not the user's current page. Keep a selected
-        // split as one intact row; browser selection and split membership remain
-        // authoritative and the row keeps its identity through the transition.
-        if group.collapsed {
-          guard let activeID = state.activeTabId, groupIDs.contains(activeID),
-                tabsById[activeID] != nil, candidate.tabIds.contains(activeID) else { return nil }
-        }
+        // Wrecking ball: a collapsed folder hides every tab, including the
+        // selected one. Browser selection is unchanged; only the row is hidden.
+        if group.collapsed { return nil }
         return (
           kind: .tab,
           slotID: candidate.id,

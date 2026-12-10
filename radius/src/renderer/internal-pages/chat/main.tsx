@@ -4536,7 +4536,8 @@ function ChatInternalPage({
       )
     : (
         <div ref={cardRef}>
-          {isStartSurface && (defaultBrowserPromptState === 'visible' || defaultBrowserPromptState === 'pending') &&
+          {/* Wrecking ball: no default-browser banner on new chats; it pops in and out as chats are created. */}
+          {false && isStartSurface && (defaultBrowserPromptState === 'visible' || defaultBrowserPromptState === 'pending') &&
           !isTerminalOpen &&
           !isStartTransitioning ? (
             <section className="newtab-default-browser-prompt" aria-label="Default browser suggestion">

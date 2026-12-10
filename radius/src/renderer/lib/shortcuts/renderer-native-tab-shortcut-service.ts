@@ -20,6 +20,7 @@ import {
 
 const OWNED_SHORTCUTS = [
   'tabs.new',
+  'tabs.new-web',
   'tabs.new-in-active-group',
   'tabs.close',
   'tabs.previous',
@@ -54,6 +55,8 @@ export interface RendererNativeTabShortcutServiceHost {
 export interface RendererNativeTabShortcutApplication {
   openNewTabSearch: () => Promise<boolean>
   addTabToActiveGroupFromShortcut: () => Promise<number | null>
+  /** Wrecking ball: Cmd+T opens a chat in the current folder. */
+  newChatInCurrentFolder: () => Promise<number | null>
 }
 
 type LocalTerminalShortcutRunner = (action: TerminalShortcutAction) => boolean
@@ -116,6 +119,9 @@ export class RendererNativeTabShortcutService {
         this.pendingCloses += 1
         void this.drainCloses()
         return
+      case 'tabs.new-web':
+        this.runAsync(id, this.application.openNewTabSearch())
+        return
       case 'tabs.new-in-active-group':
         this.runAsync(id, this.application.addTabToActiveGroupFromShortcut())
         return
@@ -172,12 +178,12 @@ export class RendererNativeTabShortcutService {
         })
       })
     }
-    void this.application.openNewTabSearch().then((opened) => {
-      if (!opened) throw new Error('New-tab search could not be opened.')
+    void this.application.newChatInCurrentFolder().then((tabId) => {
+      if (tabId === null) throw new Error('A new chat could not be opened.')
       recordBenchmarkDuration('shortcut.tabs.new.total', startedAtMs, {
-        handledBy: 'native-search',
+        handledBy: 'folder-chat',
         tabCountAfter: this.source?.getSnapshot().tabs.length ?? 0,
-        tabId: null,
+        tabId,
       })
     }).catch((error) => {
       recordBenchmarkDuration('shortcut.tabs.new.failed', startedAtMs, {
@@ -302,6 +308,9 @@ export const rendererNativeTabShortcutService = new RendererNativeTabShortcutSer
     openNewTabSearch: () => getWindowNativeBrowserShellApplicationController().openNewTabSearch(),
     addTabToActiveGroupFromShortcut: () => (
       getWindowNativeBrowserShellApplicationController().addTabToActiveGroupFromShortcut()
+    ),
+    newChatInCurrentFolder: () => (
+      getWindowNativeBrowserShellApplicationController().newChatInCurrentFolder()
     ),
   },
 )

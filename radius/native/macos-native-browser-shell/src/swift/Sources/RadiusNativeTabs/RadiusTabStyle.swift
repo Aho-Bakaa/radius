@@ -320,16 +320,17 @@ public struct RadiusNativeTabMetrics: Equatable, Sendable {
     listBottomInset: 4,
     normalLeftInset: 8,
     normalRightInset: 2,
-    groupedLeftInset: 32,
-    // Match the ordinary row's outer edge, with six points inside the group.
-    groupedRightInset: 8,
+    // Wrecking ball: folders are flat. A folder's tabs share the ordinary
+    // row's edges; the thin folder label alone marks the grouping.
+    groupedLeftInset: 8,
+    groupedRightInset: 2,
     groupHeaderRightInset: 2,
-    rowHeight: 34,
-    rowSpacing: 4,
+    rowHeight: 30,
+    rowSpacing: 2,
     rowCornerRadius: 12,
-    groupHeaderHeight: 34,
-    groupBackgroundBottomPadding: 8,
-    groupSpacerHeight: 4,
+    groupHeaderHeight: 24,
+    groupBackgroundBottomPadding: 0,
+    groupSpacerHeight: 6,
     pinnedTileHeight: 40,
     pinnedTileMinimumWidth: 50,
     pinnedTileSpacing: 6,
@@ -367,7 +368,9 @@ public struct RadiusNativeMotionConfiguration: Equatable, Sendable {
   // the rows below while its chats fade under that edge. At 80 ms ease-out-quint
   // 41% of the travel landed in the first 120 Hz frame, and rows below slid
   // across chats that were still visible.
-  static let groupDisclosureDurationMilliseconds: Double = 180
+  static let groupDisclosureDurationMilliseconds: Double = 220
+  /// How far a folder's chats travel toward the folder name while they fade.
+  static let groupDisclosureRowTravel: Double = 10
   static let groupDisclosureFadeFraction: Double = 0.7
 
   public let rowDurationMilliseconds: Double

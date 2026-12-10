@@ -265,7 +265,8 @@ function composerCardMarkup(presentationSeed?: BootRuntimePresentation | null, p
   const permissionMode = presentationSeed?.runtime.selection.permissionMode ?? 'default'
   return (
     `<div class="pointer-events-auto relative mx-auto w-full max-w-3xl">`
-    + (startSurface && creationSeed?.defaultBrowserPrompt === 'visible' ? defaultBrowserPromptMarkup() : '')
+    // Wrecking ball: no default-browser banner on new chats (see chat/main.tsx).
+    + (false && startSurface && creationSeed?.defaultBrowserPrompt === 'visible' ? defaultBrowserPromptMarkup() : '')
     + (startSurface ? startProjectControlsMarkup(projectAttachment, creationSeed) : '')
     + `<div data-chat-input-drop-zone="" class="pointer-events-none rounded-2xl transition-colors">`
     + `<div class="pointer-events-none relative overflow-visible px-2 pb-0.5 transition-all duration-120 ease-in-out">`

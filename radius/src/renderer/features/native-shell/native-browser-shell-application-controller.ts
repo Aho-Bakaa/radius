@@ -85,6 +85,7 @@ import {
 } from '@renderer/features/pwa/renderer-pwa-toolbar-service'
 import type { TabFinderTargetState } from '@renderer/features/tabs/lib/tab-finder-target'
 import { isProjectFolderTabGroup } from '@renderer/features/tabs/groups/tab-groups'
+import { generateFolderName } from '@shared/tabs/folder-names'
 import type { SidebarSectionId } from '@renderer/features/tabs/lib/sidebar-sections'
 import { rendererProjectTabBindingService } from '@renderer/features/tabs/runtime/project-tab-binding-service'
 import { RendererTabSplitMenuService } from '@renderer/features/tabs/runtime/renderer-tab-split-menu-service'
@@ -586,7 +587,8 @@ export class NativeBrowserShellApplicationController {
       state: binding.state,
       effects: {
         controlAgentTab,
-        addProject: () => this.services.project.addProject(),
+        // Wrecking ball: the root header's plus creates a folder, not a project.
+        addProject: () => this.createFolder(),
         clearTabs: binding.actions.handleClearTabs,
         createWorktreeInSection: (section) => (
           this.services.project.createWorktreeInSection(section)
@@ -736,12 +738,52 @@ export class NativeBrowserShellApplicationController {
     return group ? this.addTabToGroupRight(group.id) : null
   }
 
+  /** The folder holding the active tab, if any. */
+  private currentFolderId(): string | null {
+    const actions = this.runtimeBinding?.actions
+    const activeTabId = actions?.activeTabId ?? null
+    if (!actions || activeTabId === null) return null
+    return actions.tabGroups.find((candidate) => candidate.tabIds.includes(activeTabId))?.id ?? null
+  }
+
+  /**
+   * Wrecking ball: a folder is a plain tab group the user owns. It is not
+   * bound to a directory or branch, gets a generated name, and starts with
+   * one chat so it exists natively.
+   */
+  readonly createFolder = async (): Promise<{ status: 'completed'; value: number } | {
+    status: 'rejected'
+    message: string
+  }> => {
+    const { actions } = this.currentRuntimeBinding()
+    const name = generateFolderName(actions.tabGroups.map((group) => group.name))
+    const tabId = await actions.addTab()
+    if (tabId === null) return { status: 'rejected', message: 'A folder could not be created.' }
+    const groupId = await actions.createGroupWithTab(tabId, { name, kind: 'user' })
+    return groupId
+      ? { status: 'completed', value: tabId }
+      : { status: 'rejected', message: 'A folder could not be created.' }
+  }
+
+  /** Cmd+T: a new chat in the current folder, or in a new folder without one. */
+  readonly newChatInCurrentFolder = async (): Promise<number | null> => {
+    const folderId = this.currentFolderId()
+    if (folderId !== null) return this.addTabToGroupRight(folderId)
+    const created = await this.createFolder()
+    return created.status === 'completed' ? created.value : null
+  }
+
   readonly openNewTabSearch = async (): Promise<boolean> => {
     // A native command acknowledges the request, not the entire edit session.
     // Waiting for Escape/Return here would time out the native command queue.
     void this.environment.omnibox.activateForNewTab(this.omniboxSurfaceOwner, (url) => {
       if (!this.active) return
-      void this.currentRuntimeBinding().actions.addTab(url).catch((error) => {
+      // A web tab lands in the current folder, like every other new tab.
+      const folderId = this.currentFolderId()
+      const added = folderId !== null
+        ? this.addTabToGroupRight(folderId, url)
+        : this.currentRuntimeBinding().actions.addTab(url)
+      void added.catch((error) => {
         console.error('[native-browser-shell] new-tab search failed', error)
       })
     }).then((opened) => {

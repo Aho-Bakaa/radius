@@ -9,9 +9,12 @@ import {
   CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI,
   getBrowserTabFaviconsForUrl,
   getChatPageConversationFaviconDataUri,
+  getRadiusInternalPageFaviconDataUri,
   getTerminalPageFaviconDataUri,
 } from '../tabs/page-favicon'
 import { toUserFacingInternalPageUrl } from '../internal-pages/urls'
+import { isChatPageUrl } from '../chat/chat-url'
+import { getAgentBrandFaviconDataUri } from '../tabs/agent-favicon'
 import { parseRadiusCoreSurfaceUrl } from '../radius-core-surfaces'
 import {
   NATIVE_BROWSER_SHELL_PROTOCOL_VERSION,
@@ -85,16 +88,39 @@ export function projectNativeSections(model: BrowserWindowModel, supplemental: N
 }
 
 /** Presentation only. Even a stale/racing UI cannot replace native topology. */
+/**
+ * What a chat tab reports before its page has named itself: nothing, its
+ * internal address, or the generic new-tab title. None of these is shown.
+ */
+function isPlaceholderChatTitle(title: string | undefined | null): boolean {
+  const value = title?.trim() ?? ''
+  return value === '' || value === 'New Tab' || value.includes('://')
+}
+
+/** The agent mark most recently resolved by a chat renderer, per theme. */
+const lastAgentFavicon: { dark?: string; light?: string } = {}
+
 export function projectAppKitWindow(model: BrowserWindowModel, presentation: WindowPresentation,
   revision: number, supplemental: NativeBrowserShellState | null = null): NativeBrowserShellState {
   const states = new Map(model.states.map(tab => [tab.id, tab]))
   const address = (tabId: number | null) => {
     const tab = tabId === null ? undefined : states.get(tabId)
     const extra = supplemental?.addressBarPresentation.tabId === tabId ? supplemental.addressBarPresentation : null
+    // Wrecking ball: the renderer's presentation for a newly active tab lands
+    // a few frames after the switch. Until then a chat shows its sidebar title,
+    // never its raw radius:// address.
+    const known = extra || !isChatPageUrl(tab?.url) ? null
+      : supplemental?.tabs.find(value => value.tabId === tabId)?.title?.trim() || null
+    const pageTitle = tab?.title?.trim()
+    const chatTitle = extra || !isChatPageUrl(tab?.url) ? null
+      : known || (pageTitle && !isPlaceholderChatTitle(pageTitle) ? pageTitle : 'New Chat')
     return {
-      displayTitle: null, displaySubtitle: null, displayPathLabel: null, displayPathLabelTrailingSlash: false,
+      displayTitle: chatTitle, displaySubtitle: null, displayPathLabel: null, displayPathLabelTrailingSlash: false,
       zoomPercent: null, zoomSequence: null, zoomCommand: null, zoomOccurredAtMs: null,
-      ...extra, tabId, url: tab?.url ?? '', loading: Boolean(tab?.loading), loadProgress: tab?.loadProgress ?? 0,
+      // A chat is our own page: its toolbar shows no web-page load progress.
+      ...extra, tabId, url: tab?.url ?? '',
+      loading: isChatPageUrl(tab?.url) ? false : Boolean(tab?.loading),
+      loadProgress: isChatPageUrl(tab?.url) ? 0 : tab?.loadProgress ?? 0,
     }
   }
   const slot = model.layout.slots.find(slot => slot.id === model.layout.activeSlotId)
@@ -139,7 +165,13 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
       const surfaceExtra = extra && extra.url === toUserFacingInternalPageUrl(tab?.url) ? extra : undefined
       const surface = surfaceExtra ? parseRadiusCoreSurfaceUrl(tab?.url)?.surfaceName : null
       const surfaceTitle = (surface === 'chat' || surface === 'terminal') ? surfaceExtra?.title.trim() : null
-      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? (surfaceTitle || tab?.title || tab?.url || 'New Tab')
+      const rawTitle = tabTitleOverrideFromMetadata(tab?.metadata) ?? (surfaceTitle || tab?.title || tab?.url || 'New Tab')
+      // A chat row never shows its internal address: before the page has a
+      // title of its own, Chromium reports the address as the title.
+      const rendererTitle = extra?.title?.trim()
+      const title = isChatPageUrl(tab?.url) && isPlaceholderChatTitle(rawTitle)
+        ? (rendererTitle && !isPlaceholderChatTitle(rendererTitle) ? rendererTitle : 'New Chat')
+        : rawTitle
       const theme = presentation.dark ? 'dark' : 'light'
       // The renderer knows whether an idle chat has messages. Keep its bubble
       // in the native window's theme when the unread status clears.
@@ -150,13 +182,34 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
         : undefined
       const image = favicons?.get(tabId)
       const candidates = image ? [image] : extra?.url === tab?.url ? extra?.favicons : tab?.favicons
+      // Wrecking ball: an idle chat tab wears the agent mark its renderer
+      // resolved for it; main alone only knows the product icon.
+      const rendererIcon = extra && !extra.faviconStatus && isChatPageUrl(tab?.url)
+        && (extra.url === tab?.url || extra.url === toUserFacingInternalPageUrl(tab?.url)) ? extra.favicons?.[0] : undefined
+      const chatTab = isChatPageUrl(tab?.url)
+      // A chat page that does not know its agent yet reports the product icon;
+      // that is a placeholder, not an agent mark.
+      // The conversation bubble is the renderer's icon for a chat with no
+      // agent mark; it is themed above and is not an agent mark either.
+      const resolvedAgentFavicon = typeof rendererIcon === 'string' && rendererIcon.startsWith('data:image/')
+        && rendererIcon !== getRadiusInternalPageFaviconDataUri('dark')
+        && rendererIcon !== getRadiusInternalPageFaviconDataUri('light')
+        && rendererIcon !== CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI
+        && rendererIcon !== CHAT_PAGE_CONVERSATION_DARK_FAVICON_DATA_URI ? rendererIcon : undefined
+      if (resolvedAgentFavicon) lastAgentFavicon[theme] = resolvedAgentFavicon
+      // A new chat wears its agent mark from its first frame: the last mark a
+      // renderer resolved, else Claude's. It never starts as a small loading icon.
+      const agentFavicon = resolvedAgentFavicon
+        ?? (chatTab && !extra?.faviconStatus ? lastAgentFavicon[theme] ?? getAgentBrandFaviconDataUri('claude', theme) ?? undefined : undefined)
       const icons = tab?.url?.startsWith('radius://terminal/')
         ? [getTerminalPageFaviconDataUri(theme)]
-        : getBrowserTabFaviconsForUrl(tab?.url, candidates, undefined, extra?.faviconStatus, undefined, chatFaviconOverride, theme)
+        : getBrowserTabFaviconsForUrl(tab?.url, candidates, undefined, extra?.faviconStatus, undefined,
+          chatFaviconOverride ?? agentFavicon, theme)
       return {
         ...extra,
         tabId, title, url: tab?.url ?? '',
-        active: model.activeTabId === tabId, pinned: Boolean(tab?.pinned), loading: Boolean(tab?.loading),
+        // A chat is our own page; its row never shows web-page loading.
+        active: model.activeTabId === tabId, pinned: Boolean(tab?.pinned), loading: chatTab ? false : Boolean(tab?.loading),
         canGoBack: Boolean(tab?.canGoBack), canGoForward: Boolean(tab?.canGoForward),
         audible: Boolean(tab?.audible), muted: Boolean(tab?.muted),
         favicons: icons.filter(icon => icon.startsWith('data:image/')),

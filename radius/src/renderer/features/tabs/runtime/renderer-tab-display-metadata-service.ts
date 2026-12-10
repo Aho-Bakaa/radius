@@ -1,5 +1,8 @@
 import { rendererChatConversationService } from '@renderer/features/chat/host/renderer-chat-conversation-service'
 import { rendererChatHostStore } from '@renderer/features/chat/host/renderer-chat-host-store'
+import { rendererChatRuntimeService } from '@renderer/features/chat/host/renderer-chat-runtime-service'
+import { runtimeModelIconName } from '@shared/chat/runtime-model-icon'
+import { getAgentBrandFaviconDataUri } from '@shared/tabs/agent-favicon'
 import type { BrowserShellChatHostState } from '@renderer/features/chat/host/browser-shell-chat-host-state'
 import type { NativeBrowserShellTabsSource } from '@renderer/features/native-shell/native-browser-shell-tabs-source'
 import { rendererProfilesStore, type RendererProfilesSnapshot } from '@renderer/features/profiles/state/renderer-profiles-store'
@@ -8,7 +11,7 @@ import {
   resolveAppearanceSnapshotForMode,
 } from '@renderer/shared/appearance/renderer-appearance-store'
 import type { AppearanceSnapshot } from '@shared/appearance/contracts'
-import { parseChatPageUrl } from '@shared/chat/chat-url'
+import { isChatPageUrl, parseChatPageUrl } from '@shared/chat/chat-url'
 import { resolveProfileColor } from '@shared/profiles/palette'
 import {
   terminalTabCommandRunningStore,
@@ -49,6 +52,8 @@ export interface RendererTabDisplayMetadataBinding {
 export interface RendererTabDisplayMetadataDependencies {
   appearance: TabDisplayStateSource<AppearanceSnapshot>
   chat: TabDisplayStateSource<BrowserShellChatHostState>
+  /** The agent mark a chat tab shows while idle, or null to keep the default. */
+  agentFaviconForTab?: (tabId: number, theme: 'dark' | 'light') => string | null
   clearConversationFaviconStatus: (conversationId: string) => void
   diffStats: TabDisplayStateSource<Record<number, ProjectGitDiffTabStats | undefined>>
   displayMetadata: {
@@ -63,6 +68,14 @@ export interface RendererTabDisplayMetadataDependencies {
 const DEFAULT_DEPENDENCIES: RendererTabDisplayMetadataDependencies = {
   appearance: rendererAppearanceStore,
   chat: rendererChatHostStore,
+  agentFaviconForTab: (tabId, theme) => {
+    try {
+      const selection = rendererChatRuntimeService.getRuntimeSelectionForTab(tabId)
+      return getAgentBrandFaviconDataUri(runtimeModelIconName(selection), theme)
+    } catch {
+      return null
+    }
+  },
   clearConversationFaviconStatus: (conversationId) => {
     rendererChatConversationService.setConversationFaviconStatus(conversationId, null)
   },
@@ -190,6 +203,9 @@ export class RendererTabDisplayMetadataService {
             conversationHistoryByScopeId: chat.conversationHistoryByScopeId,
             faviconBadgeColor,
             faviconTheme: effectiveTheme,
+            agentFavicon: chatId !== null || isChatPageUrl(tab.url)
+              ? this.dependencies.agentFaviconForTab?.(tab.tabId, effectiveTheme === 'dark' ? 'dark' : 'light') ?? null
+              : null,
             projectsById: chat.projectsById,
           }),
           terminalDisplay,

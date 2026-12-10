@@ -72,20 +72,57 @@ export class MainAppKitAdapter {
     if (this.shown && this.state) this.port.hide(this.state.shellId)
     this.shown = false
     this.state = null
+    this.publishedContent = null
     this.seen.clear()
     this.splitResize.reset()
     this.moveFences.clear()
   }
 
-  refresh(): void { if (this.off) this.publish() }
+  refresh(): void { if (this.off) this.publish(true) }
 
-  private publish(): boolean {
+  private coalescing = 0
+  private coalescedDirty = false
+  /**
+   * Wrecking ball: run a multi-step native change (create a tab, then place it
+   * in its folder) and show AppKit only the final state. Without this the new
+   * row is drawn at its default position first and then jumps into the folder.
+   * A step that stalls stops holding after 250 ms.
+   */
+  async coalesce<T>(work: () => Promise<T>): Promise<T> {
+    this.coalescing++
+    let open = true
+    const release = () => {
+      if (!open) return
+      open = false
+      clearTimeout(timer)
+      if (--this.coalescing === 0 && this.coalescedDirty) {
+        this.coalescedDirty = false
+        if (this.off) this.publish()
+      }
+    }
+    const timer = setTimeout(release, 250)
+    try { return await work() } finally { release() }
+  }
+
+  /** The last state AppKit accepted, with every embedded publish counter zeroed. */
+  private publishedContent: string | null = null
+
+  private publish(force = false): boolean {
+    if (this.coalescing > 0) { this.coalescedDirty = true; return true }
     const model = this.session.getSnapshot().model
-    const next = projectAppKitWindow(model, this.presentation(), ++this.revision, this.supplemental)
+    const next = projectAppKitWindow(model, this.presentation(), this.revision + 1, this.supplemental)
     Object.assign(next, this.sidebar)
+    // Wrecking ball: most session events during a page load change nothing the
+    // sidebar shows. A state that differs only by its publish counter is not
+    // sent: each send costs the main thread a native update and a layout pass.
+    const content = JSON.stringify({ ...next, revision: 0,
+      singlePaneLayout: { ...next.singlePaneLayout, layoutRevision: 0 },
+      splitPaneToolbars: next.splitPaneToolbars.map(toolbar => ({ ...toolbar, presentationRevision: 0, layoutRevision: 0 })) })
+    if (!force && this.shown && content === this.publishedContent) return true
+    this.revision++
     const accepted = this.shown ? this.port.update(next) : this.port.show(next, this.dispatch)
     if (accepted) {
-      this.shown = true; this.state = next
+      this.shown = true; this.state = next; this.publishedContent = content
       // AppKit may hold a drag's older published revision while unrelated
       // loading/freeze observations arrive. Retain only a bounded digest of
       // that native placement state, not snapshots or a second tab store.
