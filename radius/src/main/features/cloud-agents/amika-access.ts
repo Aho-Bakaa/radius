@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import {
@@ -58,11 +58,20 @@ function hostHome(): string {
   return join(amikaTokenDirectory(), 'host')
 }
 
+/**
+ * The Radius binary to run Node with. On macOS that is the background helper:
+ * the main binary would show the daemon in the Dock as an app that never opens.
+ */
+function nodeExecutable(): string {
+  const helper = (process as NodeJS.Process & { helperExecPath?: string }).helperExecPath
+  return process.platform === 'darwin' && helper && existsSync(helper) ? helper : process.execPath
+}
+
 function runHostd(args: string[], env: Record<string, string>, stdin?: string): Promise<{ code: number; output: string }> {
   // Amika's daemon is plain JavaScript: Radius runs it on its own Node, so none needs installing.
   const entry = tools?.hostdEntry
   if (!entry) return Promise.resolve({ code: 127, output: 'the bundled host daemon is missing' })
-  return runWithToken(process.execPath, [entry, ...args], { ...env, ELECTRON_RUN_AS_NODE: '1' }, stdin)
+  return runWithToken(nodeExecutable(), [entry, ...args], { ...env, ELECTRON_RUN_AS_NODE: '1' }, stdin)
 }
 
 /** Makes this Mac unreachable again: for sign-out, and before another account takes it over. */
@@ -116,6 +125,9 @@ function computerName(): Promise<string> {
  * Adds the person's other Macs here, so they show up without being added by
  * hand. A Mac that cannot be reached yet is tried again on the next check.
  */
+/** Amika Macs this app already reaches another way (ssh config), so it stops asking. */
+const reachedAnotherWay = new Set<string>()
+
 async function addOtherMacs(token: string, thisMac: string, warn: (what: string) => void): Promise<void> {
   const response = await fetch(`${AMIKA_API_BASE_URL}/rigs`, {
     headers: { authorization: `Bearer ${token}` },
@@ -130,9 +142,11 @@ async function addOtherMacs(token: string, thisMac: string, warn: (what: string)
     // Only Macs: a rig on one of the person's own machines, running now.
     if (typeof rig.name !== 'string' || rig.provider !== 'amika-hostd' || rig.status !== 'running') continue
     const target = `amika:${rig.name}`
-    if (rig.name === thisMac || known.has(target)) continue
+    if (rig.name === thisMac || known.has(target) || reachedAnotherWay.has(target)) continue
     const added = await addRemoteMachine({ target })
-    if (!added.ok) warn(`could not add ${rig.name} yet: ${added.message}`)
+    // Already one of this Mac's machines through ssh: that route stays, and it is not tried again.
+    if (!added.ok && added.kind === 'already_added') reachedAnotherWay.add(target)
+    else if (!added.ok) warn(`could not add ${rig.name} yet: ${added.message}`)
   }
 }
 
