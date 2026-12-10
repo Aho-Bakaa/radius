@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, it } from 'node:test'
 
-import { amikaHostEnvironment, amikaHostname, ensureAmikaHost, type AmikaHostDeps } from '@main/lib/remote-macs/amika-host.ts'
+import { amikaHostEnvironment, amikaHostname, amikaHostOwner, ensureAmikaHost, setAmikaHostOwner, stopAmikaHost, type AmikaHostDeps } from '@main/lib/remote-macs/amika-host.ts'
 
 const TOKEN = 'amk_pt_v1_test_token_0123456789abcdef'
 
@@ -19,6 +19,7 @@ function rig(options: { running?: boolean; hosts?: unknown[]; rigs?: unknown[]; 
   let running = options.running ?? false
   let keys: unknown[] = options.keys ?? []
   const deps: AmikaHostDeps = {
+    platform: 'darwin',
     token: () => TOKEN,
     home,
     hostname: 'studio',
@@ -127,6 +128,36 @@ describe('making this Mac reachable through Amika', () => {
     } finally {
       rmSync(signedOut.root, { force: true, recursive: true })
       rmSync(failing.root, { force: true, recursive: true })
+    }
+  })
+
+  it('does not host on anything but a Mac', async () => {
+    const r = rig()
+    try {
+      assert.equal(await ensureAmikaHost({ ...r.deps, platform: 'linux' }), 'unsupported')
+      assert.equal(r.commands.length, 0)
+    } finally {
+      rmSync(r.root, { force: true, recursive: true })
+    }
+  })
+
+  it('stops hosting and forgets whose Mac it was, so the next account sets it up as theirs', async () => {
+    const r = rig()
+    try {
+      assert.equal(await ensureAmikaHost(r.deps), 'ready')
+      setAmikaHostOwner(r.home, 'acct_a')
+      assert.equal(amikaHostOwner(r.home), 'acct_a')
+      const before = r.commands.length
+
+      await stopAmikaHost({ home: r.home, run: r.deps.run })
+      assert.deepEqual(r.commands.slice(before).map((command) => command.args[0]), ['down'])
+      assert.equal(existsSync(path.join(r.home, 'config')), false)
+      assert.equal(existsSync(path.join(r.home, 'state')), false)
+      assert.equal(amikaHostOwner(r.home), null)
+      // The installed engine stays, so the next setup needs no download.
+      assert.equal(existsSync(path.join(r.home, 'data', 'amikad')), true)
+    } finally {
+      rmSync(r.root, { force: true, recursive: true })
     }
   })
 

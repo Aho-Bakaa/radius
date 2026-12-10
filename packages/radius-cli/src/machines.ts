@@ -326,16 +326,30 @@ export function radiusAmikaTokenExpiry(): number | null {
 }
 
 /**
+ * Whose token is saved: an opaque label the app chose for the signed-in
+ * account, so a token is never used for a different account. Null when no
+ * token is saved or it carries no label.
+ */
+export function radiusAmikaTokenOwner(): string | null {
+  try {
+    const meta = JSON.parse(readFileSync(join(amikaTokenDirectory(), AMIKA_TOKEN_META_FILE), 'utf8')) as { owner?: unknown }
+    return typeof meta.owner === 'string' && meta.owner ? meta.owner : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * Saves the token the Radius app was given, readable by this user only. The
  * expiry is written last, so a reader never pairs a new expiry with an old token.
  */
-export function saveRadiusAmikaToken(token: { expiresAt: number; token: string }): void {
+export function saveRadiusAmikaToken(token: { expiresAt: number; owner?: string; token: string }): void {
   const directory = amikaTokenDirectory()
   mkdirSync(directory, { mode: 0o700, recursive: true })
   chmodSync(directory, 0o700)
   for (const [name, contents] of [
     [AMIKA_TOKEN_FILE, token.token],
-    [AMIKA_TOKEN_META_FILE, `${JSON.stringify({ version: 1, expiresAt: token.expiresAt })}\n`],
+    [AMIKA_TOKEN_META_FILE, `${JSON.stringify({ version: 1, expiresAt: token.expiresAt, ...(token.owner ? { owner: token.owner } : {}) })}\n`],
   ] as const) {
     const temporary = join(directory, `.${name}.${process.pid}.tmp`)
     writeFileSync(temporary, contents, { mode: 0o600 })

@@ -7,7 +7,7 @@
  * from any amika-hostd the person installed themselves.
  */
 import { createHash } from 'node:crypto'
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 export type AmikaHostResult = 'ready' | 'no_token' | 'unsupported' | 'failed'
@@ -31,6 +31,8 @@ export interface AmikaHostDeps {
   amikad: { path: string; version: string } | null
   apiBaseUrl?: string
   wait?: (ms: number) => Promise<void>
+  /** `process.platform`, for tests. */
+  platform?: NodeJS.Platform
   log?: (message: string) => void
 }
 
@@ -117,7 +119,7 @@ const defaultWait = (ms: number) => new Promise<void>((resolve) => setTimeout(re
  * alone.
  */
 export async function ensureAmikaHost(deps: AmikaHostDeps): Promise<AmikaHostResult> {
-  if (process.platform !== 'darwin') return 'unsupported'
+  if ((deps.platform ?? process.platform) !== 'darwin') return 'unsupported'
   const token = deps.token()
   if (!token) return 'no_token'
   const log = deps.log ?? (() => {})
@@ -174,4 +176,34 @@ export async function ensureAmikaHost(deps: AmikaHostDeps): Promise<AmikaHostRes
     log(redact(error instanceof Error ? error.message : String(error)))
     return 'failed'
   }
+}
+
+/**
+ * Stops this Mac being reachable and forgets whose it was: the daemon is
+ * stopped and its registration removed, so the next person to sign in sets it
+ * up as theirs. Used on sign-out and when a different account signs in. The
+ * installed amikad is kept.
+ */
+export async function stopAmikaHost(deps: Pick<AmikaHostDeps, 'home' | 'run'>): Promise<void> {
+  if (!existsSync(deps.home)) return
+  try {
+    await deps.run(['down'], { env: amikaHostEnvironment(deps.home) })
+  } finally {
+    for (const folder of ['config', 'state']) rmSync(join(deps.home, folder), { force: true, recursive: true })
+    rmSync(join(deps.home, 'owner'), { force: true })
+  }
+}
+
+/** The account this Mac's daemon was set up for, or null. */
+export function amikaHostOwner(home: string): string | null {
+  try {
+    return readFileSync(join(home, 'owner'), 'utf8').trim() || null
+  } catch {
+    return null
+  }
+}
+
+export function setAmikaHostOwner(home: string, owner: string): void {
+  mkdirSync(home, { mode: 0o700, recursive: true })
+  writeFileSync(join(home, 'owner'), `${owner}\n`, { mode: 0o600 })
 }

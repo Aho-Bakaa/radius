@@ -17,8 +17,9 @@ function memoryStorage(): PopKeyStorage {
 const NOW = 1_800_000_000_000
 
 /** A token store in memory, plus a mint that the test scripts. */
-function rig(options: { wanted?: boolean; saved?: { expiresAt: number; token: string } | null; mint?: AmikaAccessDeps['mint'] } = {}) {
-  let saved = options.saved ?? null
+function rig(options: { wanted?: boolean; saved?: { expiresAt: number; owner?: string; token: string } | null; mint?: AmikaAccessDeps['mint']; account?: string | null } = {}) {
+  let saved: { expiresAt: number; owner?: string; token: string } | null = options.saved ? { owner: 'acct_a', ...options.saved } : null
+  let account: string | null = options.account === undefined ? 'acct_a' : options.account
   let mints = 0
   const errors: unknown[] = []
   const access = createAmikaAccess({
@@ -29,12 +30,14 @@ function rig(options: { wanted?: boolean; saved?: { expiresAt: number; token: st
     },
     wanted: () => options.wanted ?? true,
     expiry: () => saved?.expiresAt ?? null,
+    account: async () => account,
+    owner: () => saved?.owner ?? null,
     save: (token) => { saved = token },
     clear: () => { saved = null },
     now: () => NOW,
     onError: (error) => errors.push(error),
   })
-  return { access, errors, mints: () => mints, saved: () => saved }
+  return { access, errors, mints: () => mints, saved: () => saved, signIn: (next: string | null) => { account = next } }
 }
 
 describe('Amika access for the person signed in to Radius', () => {
@@ -48,7 +51,7 @@ describe('Amika access for the person signed in to Radius', () => {
   it('gets a token the first time, leaves a good one alone, and renews one that is running low', async () => {
     const first = rig()
     assert.equal(await first.access.refresh(), 'renewed')
-    assert.deepEqual(first.saved(), { expiresAt: NOW + 60 * 60_000, token: 'amk_pt_v1_minted_1' })
+    assert.deepEqual(first.saved(), { expiresAt: NOW + 60 * 60_000, owner: 'acct_a', token: 'amk_pt_v1_minted_1' })
     assert.equal(await first.access.refresh(), 'fresh')
     assert.equal(first.mints(), 1)
 
@@ -59,6 +62,66 @@ describe('Amika access for the person signed in to Radius', () => {
     // A Mac whose last Amika machine was removed keeps its saved token going.
     const kept = rig({ wanted: false, saved: { expiresAt: NOW + 1_000, token: 'amk_pt_v1_old' } })
     assert.equal(await kept.access.refresh(), 'renewed')
+  })
+
+  it('never lets one account use the token another left behind', async () => {
+    const good = { expiresAt: NOW + 50 * 60_000, token: 'amk_pt_v1_account_a' }
+
+    // Signed out: the token goes, and nothing is asked for.
+    const out = rig({ saved: good })
+    out.signIn(null)
+    assert.equal(await out.access.accountChanged(), 'signed_out')
+    assert.equal(out.saved(), null)
+    assert.equal(out.mints(), 0)
+
+    // Another account signs in: a good token is still replaced with theirs.
+    const switched = rig({ saved: good })
+    switched.signIn('acct_b')
+    assert.equal(await switched.access.accountChanged(), 'renewed')
+    assert.deepEqual(switched.saved(), { expiresAt: NOW + 60 * 60_000, owner: 'acct_b', token: 'amk_pt_v1_minted_1' })
+
+    // The same holds on the next ordinary check, without a change notice.
+    const unnoticed = rig({ saved: good })
+    unnoticed.signIn('acct_b')
+    assert.equal(await unnoticed.access.refresh(), 'renewed')
+    assert.equal(unnoticed.saved()?.owner, 'acct_b')
+
+    // A token saved before tokens were labelled belongs to nobody known.
+    const unlabelled = rig({ saved: { ...good, owner: undefined } })
+    assert.equal(await unlabelled.access.refresh(), 'renewed')
+    assert.equal(unlabelled.saved()?.token, 'amk_pt_v1_minted_1')
+  })
+
+  it('drops a token that arrives after the account changed', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let calls = 0
+    const r = rig({
+      mint: async () => {
+        calls += 1
+        if (calls === 1) { await gate; return { expiresAt: NOW + 60 * 60_000, token: 'amk_pt_v1_for_account_a' } }
+        return { expiresAt: NOW + 60 * 60_000, token: 'amk_pt_v1_for_account_b' }
+      },
+    })
+    const slow = r.access.refresh()
+    await new Promise((resolve) => setImmediate(resolve))
+    r.signIn('acct_b')
+    assert.equal(await r.access.accountChanged(), 'renewed')
+    release()
+    assert.equal(await slow, 'failed')
+    assert.deepEqual(r.saved(), { expiresAt: NOW + 60 * 60_000, owner: 'acct_b', token: 'amk_pt_v1_for_account_b' })
+
+    // Signing out mid-request leaves nothing behind either.
+    let free!: () => void
+    const held = new Promise<void>((resolve) => { free = resolve })
+    const leaving = rig({ mint: async () => { await held; return { expiresAt: NOW + 60 * 60_000, token: 'amk_pt_v1_late' } } })
+    const pending = leaving.access.refresh()
+    await new Promise((resolve) => setImmediate(resolve))
+    leaving.signIn(null)
+    assert.equal(await leaving.access.accountChanged(), 'signed_out')
+    free()
+    assert.equal(await pending, 'failed')
+    assert.equal(leaving.saved(), null)
   })
 
   it('shares one request between callers that ask at the same moment', async () => {
@@ -72,7 +135,7 @@ describe('Amika access for the person signed in to Radius', () => {
   })
 
   it('removes the token when nobody is signed in, and keeps a good one through other failures', async () => {
-    const saved = { expiresAt: NOW + 5 * 60_000, token: 'amk_pt_v1_still_good' }
+    const saved = { expiresAt: NOW + 5 * 60_000, owner: 'acct_a', token: 'amk_pt_v1_still_good' }
 
     for (const code of ['workos_token_missing', 'unauthorized', 'session_revoked']) {
       const out = rig({ saved, mint: async () => { throw new CloudAgentsClientError(401, code) } })

@@ -1,4 +1,4 @@
-import { addMachine, amikaBinary, amikaRigOf, amikaTokenDirectory, clearRadiusAmikaToken, commandConnection, isMachineName, MachineError, normalizeSshTarget, radiusAmikaToken, radiusAmikaTokenExpiry, readMachines, saveRadiusAmikaToken, type MachineErrorKind } from './machines.js'
+import { addMachine, amikaBinary, amikaRigOf, amikaTokenDirectory, clearRadiusAmikaToken, commandConnection, isMachineName, MachineError, normalizeSshTarget, radiusAmikaToken, radiusAmikaTokenExpiry, radiusAmikaTokenOwner, readMachines, saveRadiusAmikaToken, type MachineErrorKind } from './machines.js'
 import { listSshConfigHosts } from './ssh-config.js'
 
 /**
@@ -51,7 +51,7 @@ export function isAmikaTarget(target: string): boolean {
  * it. While one is saved, Amika's CLI runs as that person: no Amika account
  * and no `amika auth login`. Saved readable by this user only.
  */
-export { amikaBinary, amikaTokenDirectory, clearRadiusAmikaToken, radiusAmikaToken, radiusAmikaTokenExpiry, saveRadiusAmikaToken }
+export { amikaBinary, amikaTokenDirectory, clearRadiusAmikaToken, radiusAmikaToken, radiusAmikaTokenExpiry, radiusAmikaTokenOwner, saveRadiusAmikaToken }
 
 export interface SshHost {
   /** The name in the ssh config: what is handed to ssh. */

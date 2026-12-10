@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import { execFile, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -11,15 +12,16 @@ import {
   listRemoteMachines,
   radiusAmikaToken,
   radiusAmikaTokenExpiry,
+  radiusAmikaTokenOwner,
   saveRadiusAmikaToken,
 } from '@sandbox-technologies/radius-cli/machines'
 
 import { amikaControlPlaneUrl, createCloudAgentsClient } from '@main/lib/cloud-agents/client'
 import { createAmikaAccess, type AmikaAccess } from '@main/lib/remote-macs/amika-access'
 import { ensureAmikaClientKey } from '@main/lib/remote-macs/amika-client-key'
-import { AMIKA_API_BASE_URL, amikaHostname, ensureAmikaHost } from '@main/lib/remote-macs/amika-host'
+import { AMIKA_API_BASE_URL, amikaHostOwner, amikaHostname, ensureAmikaHost, setAmikaHostOwner, stopAmikaHost } from '@main/lib/remote-macs/amika-host'
 import { installBundledAmikaTools, type AmikaTools } from '@main/lib/remote-macs/amika-tools'
-import { getWorkOSAuthAccessToken } from '@main/lib/workos-auth'
+import { getWorkOSAuthAccessToken, getWorkOSAuthSession } from '@main/lib/workos-auth'
 
 let access: AmikaAccess | null = null
 let tools: AmikaTools | null = null
@@ -36,6 +38,40 @@ const AMIKA_UPKEEP_INTERVAL_MS = 5 * 60_000
  */
 function hostsThisMac(): boolean {
   return process.env.RADIUS_AMIKA_HOST !== '0'
+}
+
+/**
+ * A label for the account signed in to Radius, or null when nobody is. A hash,
+ * so the account's ID is not written beside the token.
+ */
+async function signedInAccount(): Promise<string | null> {
+  try {
+    const session = await getWorkOSAuthSession()
+    const id = session.authenticated ? session.user?.id : null
+    return id ? createHash('sha256').update(`radius-amika-owner:v1:${id}`).digest('hex').slice(0, 32) : null
+  } catch {
+    return null
+  }
+}
+
+function hostHome(): string {
+  return join(amikaTokenDirectory(), 'host')
+}
+
+function runHostd(args: string[], env: Record<string, string>, stdin?: string): Promise<{ code: number; output: string }> {
+  // Amika's daemon is plain JavaScript: Radius runs it on its own Node, so none needs installing.
+  const entry = tools?.hostdEntry
+  if (!entry) return Promise.resolve({ code: 127, output: 'the bundled host daemon is missing' })
+  return runWithToken(process.execPath, [entry, ...args], { ...env, ELECTRON_RUN_AS_NODE: '1' }, stdin)
+}
+
+/** Makes this Mac unreachable again: for sign-out, and before another account takes it over. */
+async function stopHosting(): Promise<void> {
+  try {
+    await stopAmikaHost({ home: hostHome(), run: (args, options) => runHostd(args, options.env, options.stdin) })
+  } catch (error) {
+    console.warn('[amika-access] could not stop hosting:', error instanceof Error ? error.message : String(error))
+  }
 }
 
 function bundledAmikaRoot(): string {
@@ -116,18 +152,22 @@ async function keepAmikaWorking(): Promise<void> {
       })
       if (!keyRegistered) warn('could not register this Mac\'s key with Amika')
     }
+    const account = await signedInAccount()
+    if (!account || radiusAmikaTokenOwner() !== account) return
+    // Set up for someone else: take it down before this account's daemon starts.
+    const hostOwner = amikaHostOwner(hostHome())
+    if (hostOwner !== null && hostOwner !== account) await stopHosting()
     if (hostsThisMac() && tools?.hostdEntry) {
-      const hostdEntry = tools.hostdEntry
       const result = await ensureAmikaHost({
         token: () => token,
-        home: join(amikaTokenDirectory(), 'host'),
+        home: hostHome(),
         hostname: name,
         amikad: tools.amikad ? { path: tools.amikad, version: tools.versions.amikad } : null,
         fetch,
         log: (message) => warn(`host: ${message}`),
-        // Amika's daemon is plain JavaScript: Radius runs it on its own Node, so none needs installing.
-        run: (args, options) => runWithToken(process.execPath, [hostdEntry, ...args], { ...options.env, ELECTRON_RUN_AS_NODE: '1' }, options.stdin),
+        run: (args, options) => runHostd(args, options.env, options.stdin),
       })
+      if (result === 'ready') setAmikaHostOwner(hostHome(), account)
       if (result === 'failed') warn('this Mac could not be made reachable')
     }
     await addOtherMacs(token, name, warn)
@@ -159,6 +199,8 @@ export function startAmikaAccess(): void {
     // Everyone signed in gets one: it is what lets their Macs find and reach each other.
     wanted: () => true,
     expiry: radiusAmikaTokenExpiry,
+    account: signedInAccount,
+    owner: radiusAmikaTokenOwner,
     save: saveRadiusAmikaToken,
     clear: clearRadiusAmikaToken,
     onError: (error) => {
@@ -166,10 +208,26 @@ export function startAmikaAccess(): void {
     },
   })
   access.start()
-  const tick = () => { void access?.refresh().then(() => keepAmikaWorking()) }
+  const tick = () => { void access?.refresh().then(afterRefresh) }
   tick()
   upkeep = setInterval(tick, AMIKA_UPKEEP_INTERVAL_MS)
   upkeep.unref?.()
+}
+
+async function afterRefresh(outcome: string): Promise<void> {
+  // Signed out: this Mac stops being reachable as the last account's.
+  if (outcome === 'signed_out') await stopHosting()
+  else await keepAmikaWorking()
+}
+
+/**
+ * Someone signed in, signed out, or switched account. The last account's
+ * token is dropped at once and the Mac is handed to whoever is signed in now.
+ */
+export function amikaAccountChanged(): void {
+  if (!access) return
+  keyRegistered = false
+  void access.accountChanged().then(afterRefresh)
 }
 
 export function stopAmikaAccess(): void {

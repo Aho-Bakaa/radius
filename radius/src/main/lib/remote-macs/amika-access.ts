@@ -33,7 +33,11 @@ export interface AmikaAccessDeps {
   wanted(): boolean
   /** When the saved token runs out (epoch ms), or null when none is saved. */
   expiry(): number | null
-  save(token: { expiresAt: number; token: string }): void
+  /** A label for the account signed in to Radius right now, or null when nobody is. */
+  account(): Promise<string | null>
+  /** The label the saved token was saved under, or null. */
+  owner(): string | null
+  save(token: { expiresAt: number; owner: string; token: string }): void
   clear(): void
   now?: () => number
   onError?: (error: unknown) => void
@@ -54,16 +58,33 @@ export function createAmikaAccess(deps: AmikaAccessDeps) {
   let inFlight: Promise<AmikaAccessOutcome> | null = null
   let timer: ReturnType<typeof setInterval> | null = null
   let stopping: AbortController | null = null
+  /** Bumped on every sign-in change, so a request started before it never saves. */
+  let generation = 0
 
   async function refreshOnce(signal?: AbortSignal): Promise<AmikaAccessOutcome> {
-    const expiry = deps.expiry()
+    const started = generation
+    const account = await deps.account()
+    if (account === null) {
+      // Signed out: the last account's token must not keep working here.
+      if (deps.expiry() !== null) deps.clear()
+      return 'signed_out'
+    }
+    let expiry = deps.expiry()
+    if (expiry !== null && deps.owner() !== account) {
+      // Another account's token (or one saved before tokens were labelled).
+      deps.clear()
+      expiry = null
+    }
     // A token saved earlier is kept going even after the last Amika Mac is removed and re-added.
     if (!deps.wanted() && expiry === null) return 'idle'
     if (expiry !== null && expiry - now() > AMIKA_TOKEN_RENEW_BEFORE_MS) return 'fresh'
     try {
       const minted = await deps.mint(signal)
       if (signal?.aborted) return 'failed'
-      deps.save({ expiresAt: minted.expiresAt, token: minted.token })
+      // The account changed while the control plane was answering: this token
+      // is for whoever was signed in before, so it is dropped, not saved.
+      if (started !== generation || (await deps.account()) !== account) return 'failed'
+      deps.save({ expiresAt: minted.expiresAt, owner: account, token: minted.token })
       return 'renewed'
     } catch (error) {
       const failure = failureOf(error)
@@ -90,6 +111,16 @@ export function createAmikaAccess(deps: AmikaAccessDeps) {
 
   return {
     refresh,
+    /**
+     * Someone signed in, out, or switched account: drop what the last account
+     * left and get the new one its own token. A request already under way is
+     * not waited on and never saves.
+     */
+    accountChanged(): Promise<AmikaAccessOutcome> {
+      generation += 1
+      inFlight = null
+      return refresh()
+    },
     /** Renews now, then keeps checking while the app runs. */
     start(): void {
       if (timer) return
