@@ -21,7 +21,7 @@ import { createAmikaAccess, type AmikaAccess } from '@main/lib/remote-macs/amika
 import { ensureAmikaClientKey } from '@main/lib/remote-macs/amika-client-key'
 import { AMIKA_API_BASE_URL, amikaHostOwner, amikaHostname, ensureAmikaHost, setAmikaHostOwner, stopAmikaHost } from '@main/lib/remote-macs/amika-host'
 import { installBundledAmikaTools, type AmikaTools } from '@main/lib/remote-macs/amika-tools'
-import { getWorkOSAuthAccessToken, getWorkOSAuthSession } from '@main/lib/workos-auth'
+import { getWorkOSAuthAccessToken, getWorkOSAuthSession, isWorkOSAuthConfigured } from '@main/lib/workos-auth'
 
 let access: AmikaAccess | null = null
 let tools: AmikaTools | null = null
@@ -232,14 +232,15 @@ async function keepAmikaWorking(): Promise<void> {
  */
 export function startAmikaAccess(): void {
   if (access) return
-  const baseUrl = amikaControlPlaneUrl()
+  // Hosted services stay off in a build without hosted sign-in (local-first / zero-env builds).
+  const baseUrl = amikaControlPlaneUrl(process.env, { signInConfigured: isWorkOSAuthConfigured() })
+  if (!baseUrl) return
   try {
     // Before anything needs them: the Radius CLI in a terminal uses this copy of Amika's CLI too.
     tools = installBundledAmikaTools({ bundledRoot: bundledAmikaRoot(), radiusHome: dirname(amikaTokenDirectory()) })
   } catch (error) {
     console.warn('[amika-access] could not install the bundled Amika tools:', error instanceof Error ? error.message : String(error))
   }
-  if (!baseUrl) return
   const client = createCloudAgentsClient({ baseUrl, getWorkOSAccessToken: getWorkOSAuthAccessToken })
   access = createAmikaAccess({
     mint: (signal) => client.mintAmikaPrincipalToken(signal),
