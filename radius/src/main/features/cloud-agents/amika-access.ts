@@ -125,8 +125,13 @@ function computerName(): Promise<string> {
  * Adds the person's other Macs here, so they show up without being added by
  * hand. A Mac that cannot be reached yet is tried again on the next check.
  */
-/** Amika Macs this app already reaches another way (ssh config), so it stops asking. */
+/**
+ * Amika Macs this app already reaches another way (ssh config), so it stops
+ * asking. Forgotten whenever the machine list changes: removing the ssh entry
+ * lets the Amika route be added on the next check.
+ */
 const reachedAnotherWay = new Set<string>()
+let reachedAnotherWayFor = ''
 
 async function addOtherMacs(token: string, thisMac: string, warn: (what: string) => void): Promise<void> {
   const response = await fetch(`${AMIKA_API_BASE_URL}/rigs`, {
@@ -138,6 +143,11 @@ async function addOtherMacs(token: string, thisMac: string, warn: (what: string)
   const listed = await response.json() as unknown
   const rigs = (Array.isArray(listed) ? listed : []) as Array<{ name?: unknown; provider?: unknown; status?: unknown }>
   const known = new Set(listRemoteMachines().map((machine) => machine.target))
+  const knownKey = [...known].sort().join('\n')
+  if (knownKey !== reachedAnotherWayFor) {
+    reachedAnotherWay.clear()
+    reachedAnotherWayFor = knownKey
+  }
   for (const rig of rigs) {
     // Only Macs: a rig on one of the person's own machines, running now.
     if (typeof rig.name !== 'string' || rig.provider !== 'amika-hostd' || rig.status !== 'running') continue
