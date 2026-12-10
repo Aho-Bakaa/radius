@@ -44,7 +44,13 @@ export const BrowserNavigateParams: JsonSchema = {
 export const BrowserTabsParams: JsonSchema = {
   type: 'object',
   additionalProperties: false,
-  properties: {},
+  properties: {
+    service: {
+      type: 'string',
+      enum: ['email'],
+      description: 'For email tasks, also return previously verified email accounts on the current browser profile.',
+    },
+  },
 }
 
 export const FigmaCopySvgParams: JsonSchema = {

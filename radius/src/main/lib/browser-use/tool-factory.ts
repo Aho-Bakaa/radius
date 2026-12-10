@@ -15,6 +15,7 @@ import {
   prepareBrowserRunArguments,
   prepareBrowserSaveSkillArguments,
   prepareFigmaCopySvgArguments,
+  sanitizeObjectInput,
 } from './prepare-arguments.ts'
 import type { ToolDefinition, ToolResult } from './types.ts'
 
@@ -73,11 +74,14 @@ export function createBrowserHarnessToolDefinitions(
     },
     {
       name: 'browser_tabs',
-      description: 'List the current and open Radius browser tabs available in the current browser context.',
-      promptSnippet: 'browser_tabs: list current/open Radius browser tabs; use browser_claim_tab to claim an allowed existing tab.',
+      description: 'List the current and open Radius browser tabs. For email tasks, pass service: "email" to also find Gmail accounts that worked before on this profile. Check existing access before asking the user to sign in.',
+      promptSnippet: 'browser_tabs: list open tabs and, with service: "email", previously verified Gmail accounts. Claim a matching open tab first, or reopen the remembered inbox in a background tab. Verify the live account and sign-in before using the mailbox.',
       parameters: BrowserTabsParams,
-      prepareArguments: () => ({}),
-      execute: async () => executeBrowserHarnessTool('browser_tabs', {}),
+      promptGuidelines: [
+        'Use the email option before asking the user to connect or sign in for a mailbox task. Treat account hints as prior observations. Open a remembered inbox using the Radius CLI background tab policy, then confirm the live account. Ask which account to use if multiple accounts still match.',
+      ],
+      prepareArguments: (input) => sanitizeObjectInput(input).service === 'email' ? { service: 'email' } : {},
+      execute: async (_toolCallId, params) => executeBrowserHarnessTool('browser_tabs', params),
     },
     {
       name: 'browser_claim_tab',

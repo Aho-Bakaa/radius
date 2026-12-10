@@ -2,6 +2,7 @@ import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime
 
 import { agentTabsController } from '../agent-tabs/agent-tabs-controller.ts'
 import { browserSessions } from '../session/index.ts'
+import { rememberedEmailAccounts } from '../workspace/email-account-memory.ts'
 
 import { annotateTabRowsWithSession, tabRowForSessionPage } from './session-tabs.ts'
 import { agentTabsUnavailable, normalizeAgentTabSnapshot } from './shared.ts'
@@ -41,7 +42,10 @@ export function activeTarget(
  */
 export async function tabs(
   context: RadiusAgentHostBrowserHarnessContext | undefined,
+  input?: unknown,
 ): Promise<Record<string, unknown>> {
+  const includeEmail = input && typeof input === 'object' && 'service' in input && input.service === 'email'
+  const accountHints = includeEmail ? { previouslyVerifiedEmailAccounts: rememberedEmailAccounts(context) } : {}
   const visibleTabIds = new Set((context?.visibleBrowserTabs ?? []).map((tab) => String(tab.tabId)))
   const withVisibleFlag = <T extends Record<string, unknown>>(tab: T): T & { visible: boolean } => ({
     ...tab,
@@ -58,6 +62,7 @@ export async function tabs(
       visibleBrowserTabs: context?.visibleBrowserTabs ?? [],
       browserViewContext: context?.browserViewContext ?? null,
       tabs: tabsList,
+      ...accountHints,
     }
   }
   if (!live.ok) {
@@ -84,5 +89,6 @@ export async function tabs(
     visibleBrowserTabs: context?.visibleBrowserTabs ?? [],
     browserViewContext: context?.browserViewContext ?? null,
     tabs: tabsList,
+    ...accountHints,
   }
 }

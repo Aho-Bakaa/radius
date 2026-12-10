@@ -5,6 +5,7 @@ import { withBrowserCursorActivity } from '../../src/main/features/browser-harne
 import { ensureBrowserRunCommandAllowed } from '../../src/main/features/browser-harness/user-runtime/security/command-guard'
 
 import {
+  activeBrowserHarnessLeaseProfileId,
   assertBrowserHarnessControlLeaseActive,
   createBrowserHarnessControlLease,
   deactivateBrowserHarnessControlLease,
@@ -20,15 +21,19 @@ test('browser harness control leases expire unless the renderer keeps resuming t
   const lease = createBrowserHarnessControlLease({
     requestId: 'request-1',
     turnId: 'turn-1',
+    profileId: 'work',
     now: 1_000,
   })
 
   try {
     assert.equal(isBrowserHarnessControlLeaseActive(lease, 5_000), true)
+    assert.equal(activeBrowserHarnessLeaseProfileId(lease, 5_000), 'work')
+    assert.equal(activeBrowserHarnessLeaseProfileId({ ...lease, token: 'invalid' }, 5_000), null)
 
     assert.equal(refreshBrowserHarnessControlLease(lease, 21_000), true)
     assert.equal(isBrowserHarnessControlLeaseActive(lease, 40_000), true)
     assert.equal(isBrowserHarnessControlLeaseActive(lease, 41_001), false)
+    assert.equal(activeBrowserHarnessLeaseProfileId(lease, 41_001), null)
     assert.equal(refreshBrowserHarnessControlLease(lease, 41_001), false)
   } finally {
     forgetBrowserHarnessControlLeaseForTest(lease)

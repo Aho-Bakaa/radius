@@ -96,8 +96,9 @@ export function recordBrowserTraceEvents(
     trace.entries.push({
       toolName,
       args: compactJson(payload.args),
-      // Observations are bulky and teach little; actions carry the learning.
-      result: toolName === 'browser_observe' ? undefined : compactJson(payload.result),
+      // Tab inventories can include remembered local account identities. The
+      // site-skill consolidator only needs evidence about the site being used.
+      result: toolName === 'browser_observe' || toolName === 'browser_tabs' ? undefined : compactJson(payload.result),
       ...(errorValue !== undefined && errorValue !== null
         ? { error: typeof errorValue === 'string' ? errorValue : compactJson(errorValue) }
         : {}),

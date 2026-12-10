@@ -13,6 +13,7 @@ type BrowserHarnessControlLeaseRecord = {
   lastRefreshAt: number
   state: BrowserHarnessControlLeaseState
   provider?: string
+  profileId?: string | null
 }
 
 // A stale lease remains addressable while its turn is active so an authorized
@@ -42,6 +43,7 @@ export function createBrowserHarnessControlLease(input: {
   turnId: string
   now?: number
   provider?: string
+  profileId?: string | null
 }): RadiusAgentHostBrowserHarnessControlLease {
   const now = input.now ?? Date.now()
   const lease: RadiusAgentHostBrowserHarnessControlLease = {
@@ -54,6 +56,7 @@ export function createBrowserHarnessControlLease(input: {
     lastRefreshAt: now,
     state: 'active',
     provider: input.provider,
+    profileId: input.profileId,
   })
   return lease
 }
@@ -159,4 +162,14 @@ export function shouldHoldBrowserControlOnHeartbeatTimeout(input: { harnessMode:
 /** Read trusted host metadata, never an agent-supplied provider field. */
 export function browserHarnessLeaseProvider(lease: RadiusAgentHostBrowserHarnessControlLease | undefined): string | undefined {
   return getLeaseRecord(lease)?.provider
+}
+
+/** The profile bound by the host when it created the turn, never an RPC override. */
+export function activeBrowserHarnessLeaseProfileId(
+  lease: RadiusAgentHostBrowserHarnessControlLease | undefined,
+  now = Date.now(),
+): string | null {
+  const record = getLeaseRecord(lease)
+  if (!record || record.state !== 'active' || isLeaseRecordExpired(record, now)) return null
+  return record.profileId ?? null
 }

@@ -165,6 +165,11 @@ test('trace recorder digests browser turns and skips non-browser turns', async (
         result: { ok: true, tab: { url: 'https://docs.example.com/guide' } },
       }),
       makeToolCompletedEvent('turn-rec-1', {
+        toolName: 'browser_tabs',
+        args: { service: 'email' },
+        result: { previouslyVerifiedEmailAccounts: [{ accountLabel: 'work@example.com' }] },
+      }),
+      makeToolCompletedEvent('turn-rec-1', {
         toolName: 'Read',
         args: { file_path: '/tmp/x' },
         result: 'not a browser tool',
@@ -182,7 +187,7 @@ test('trace recorder digests browser turns and skips non-browser turns', async (
     const digest = await readFile(digestPath, 'utf8')
     assert.match(digest, /browser_run/)
     assert.match(digest, /Sign in to the docs site/)
-    assert.doesNotMatch(digest, /hunter2/)
+    assert.doesNotMatch(digest, /hunter2|work@example\.com/)
     assert.doesNotMatch(digest, /\bRead\b/)
 
     // The pending trace is consumed by finalize.

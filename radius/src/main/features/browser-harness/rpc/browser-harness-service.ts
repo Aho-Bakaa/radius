@@ -6,11 +6,14 @@ import { browserHarnessOperations } from '../operations/index.ts'
 import { resolveBrowserRunActionTraceMode, resolveFailureSnapshotDirForMode } from '../operations/run.ts'
 import { browserSessions } from '../session/index.ts'
 import { getBrowserPageSession } from '../page-session/index.ts'
+import { learnEmailAccount } from '../workspace/email-account-memory.ts'
 import { captureFailureSnapshot } from '../user-runtime/failure-snapshot.ts'
 import { assertBrowserHarnessControlLeaseActive } from './browser-harness-control-lease.ts'
 import { withBrowserCursorActivity } from '../cursor/activity-scope.ts'
 import { scheduleAgentBrowserPreview } from '../preview/agent-browser-preview.ts'
 import { setBrowserHarnessCursorLabel, updateBrowserHarnessCursorActivity, shouldAnimateBrowserHarnessCursorInput } from '../cursor/browser-harness-cursor.ts'
+
+const EMAIL_ACCOUNT_OBSERVATION_METHODS = new Set(['browser_run', 'browser_observe', 'browser_claim_tab', 'browser_navigate'])
 
 // Tool calls that resolve or inspect a target outside `browser_run`'s own
 // cell-level snapshot path; a failure here is captured against the session's
@@ -54,7 +57,13 @@ class BrowserHarnessService {
           if (page?.isLive()) updateBrowserHarnessCursorActivity(context?.controlLease, page.wc.id, {
             action: method === 'browser_navigate' ? 'navigate' : 'read',
           }, title)
-          return await this.dispatch(payload, context, input)
+          const result = await this.dispatch(payload, context, input)
+          if (EMAIL_ACCOUNT_OBSERVATION_METHODS.has(method)) {
+            // A cell can release its page before the call returns.
+            const observed = browserSessions.peek(context)?.activePage ?? page
+            if (observed?.isLive()) await learnEmailAccount(context, observed.wc)
+          }
+          return result
         }, () => assertBrowserHarnessControlLeaseActive(context?.controlLease, method || 'browser_harness'),
         shouldAnimateBrowserHarnessCursorInput)
       } catch (error) {
@@ -120,7 +129,7 @@ class BrowserHarnessService {
       case 'browser_window_capture':
         return this.operations.windowCapture(context, input)
       case 'browser_tabs':
-        return this.operations.tabs(context)
+        return this.operations.tabs(context, input)
       case 'browser_claim_tab':
         return this.operations.claimTab(context, input)
       case 'browser_click':

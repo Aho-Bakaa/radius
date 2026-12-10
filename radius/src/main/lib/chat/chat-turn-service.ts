@@ -739,6 +739,7 @@ export class ChatTurnService {
       turnId,
       now,
       provider: source,
+      profileId: request.context.identity.profileId,
     })
     // Main is the authority for the turn index. The renderer proposes the next
     // ordinal from its own user-message count, which cannot see agent-initiated
@@ -908,7 +909,13 @@ export class ChatTurnService {
       requestId,
       request: { ...base.request, messages: [], activeTurnIndex },
     }
-    const controlLease = createBrowserHarnessControlLease({ requestId, turnId, now, provider: args.source })
+    const controlLease = createBrowserHarnessControlLease({
+      requestId,
+      turnId,
+      now,
+      provider: args.source,
+      profileId: request.context.identity.profileId,
+    })
     const snapshotProjectPath = request.context.identity.projectPath?.trim() || cwd
     const active: ActiveTurn = {
       requestId,
