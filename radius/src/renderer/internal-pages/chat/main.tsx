@@ -4,7 +4,6 @@ import { startChatReplayAfterHandoff } from './replay-startup'
 import { recordChatCreationSeedCheck } from './creation-monitoring'
 import { chatCreationSeed } from './creation-bootstrap'
 import { creationBranchLabel, chatCreationScopeKey } from '@shared/chat/chat-creation-seed'
-import { isRemoteProjectFolderPath } from '@shared/workspaces/remote-project-path'
 import type { ReadSubagents, SendSubagentMessage } from '@inspector/chat-core'
 import { SubagentChatSurface } from './subagent-chat-surface'
 import { useComposerKeybindings } from '@renderer/features/chat/runtime/use-composer-keybindings'
@@ -2788,9 +2787,7 @@ function ChatInternalPage({
     // the turn, so hold the send (composer untouched) and offer to connect
     // instead of letting the provider answer with an auth error. The first
     // message of a new chat goes through here too.
-    // A project on another Mac runs there: that Mac (or the sign-in this Mac hands
-    // over) answers for the provider, not this Mac's own connection.
-    if (!options.skipAgentConnectGate && !firstChatSubmit.pendingClientMessageId && !isRemoteProjectFolderPath(projectPath)) {
+    if (!options.skipAgentConnectGate && !firstChatSubmit.pendingClientMessageId) {
       const connectProvider = runtimeForModelSelection(content.modelSelection).provider
       if (await agentConnectGateRef.current?.gate({ content, options }, connectProvider)) {
         debugChatSend('internal-page:submit-held-agent-connect', {
@@ -3068,7 +3065,6 @@ function ChatInternalPage({
     return true
   }, [
     attachments,
-    projectPath,
     chatCommandResultWaiter,
     draftLatestRef,
     firstChatSubmit,
@@ -3456,13 +3452,17 @@ function ChatInternalPage({
     if (!chatApi?.connectAuth) return { status: 'needs-settings' }
     return await chatApi.connectAuth({ provider })
   }, [])
+  const checkProjectPathRef = useLatestRef(projectPath)
   const checkAgentHarness = React.useCallback(async (
     provider: string,
   ): Promise<BrowserShellAgentHarnessConnectResponse> => {
     const chatApi = getRadiusCoreChatApi()
     if (!chatApi?.connectAuth) return { status: 'not-connected' }
-    return await chatApi.connectAuth({ provider, mode: 'check' })
-  }, [])
+    // The folder lets the main process answer for a project on another Mac,
+    // whose chats run there and bring their own sign-in.
+    const folder = checkProjectPathRef.current
+    return await chatApi.connectAuth({ provider, mode: 'check', ...(folder ? { projectPath: folder } : {}) })
+  }, [checkProjectPathRef])
   const openAgentSettings = React.useCallback(() => {
     void window.browserShell.openSettings({ section: 'chat' })
   }, [])

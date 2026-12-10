@@ -25,6 +25,7 @@ import {
   loginToPiOAuthProvider,
 } from '@main/lib/pi/pi-auth'
 import { resetIdlePiSessions } from '@main/lib/pi/pi-runtime-lifecycle'
+import { remoteProjectOf } from '@main/lib/remote-macs/remote-project'
 import {
   getRuntimeManagedAgentAuthStatus,
   listRuntimeManagedAgentExtensions,
@@ -383,7 +384,13 @@ export function registerAgentAuthIpcHandlers(handlers: {
     request: BrowserShellAgentHarnessConnectRequest | undefined,
   ): Promise<BrowserShellAgentHarnessConnectResponse> => {
     const provider = typeof request?.provider === 'string' ? request.provider.trim() : ''
-    if (!provider || !handlers.connectHarness) return { status: 'needs-settings' }
+    if (!provider) return { status: 'needs-settings' }
+    // A project on another Mac: its chats run there, with that Mac's sign-in or
+    // the one this Mac hands over, so this Mac's own status must not hold them.
+    if (request?.mode === 'check' && typeof request.projectPath === 'string' && remoteProjectOf(request.projectPath)) {
+      return { status: 'connected' }
+    }
+    if (!handlers.connectHarness) return { status: 'needs-settings' }
     return await handlers.connectHarness(provider, request?.mode === 'check' ? 'check' : 'sign-in')
   })
 }
