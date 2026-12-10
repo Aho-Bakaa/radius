@@ -74,8 +74,26 @@ function runHostd(args: string[], env: Record<string, string>, stdin?: string): 
   return runWithToken(nodeExecutable(), [entry, ...args], { ...env, ELECTRON_RUN_AS_NODE: '1' }, stdin)
 }
 
+/**
+ * Host work (setting up, starting, stopping) runs one piece at a time, in the
+ * order asked: a sign-out never overtakes a start that was already under way.
+ */
+let hostWork: Promise<void> = Promise.resolve()
+function serially(work: () => Promise<void>): Promise<void> {
+  const next = hostWork.then(work, work)
+  hostWork = next.catch(() => {})
+  return next
+}
+
+/** Bumped on every sign-in change: upkeep started before it gives up instead of starting a host. */
+let accountEpoch = 0
+
 /** Makes this Mac unreachable again: for sign-out, and before another account takes it over. */
-async function stopHosting(): Promise<void> {
+function stopHosting(): Promise<void> {
+  return serially(stopHostingNow)
+}
+
+async function stopHostingNow(): Promise<void> {
   try {
     await stopAmikaHost({ home: hostHome(), run: (args, options) => runHostd(args, options.env, options.stdin) })
   } catch (error) {
@@ -178,12 +196,16 @@ async function keepAmikaWorking(): Promise<void> {
     }
     const account = await signedInAccount()
     if (!account || radiusAmikaTokenOwner() !== account) return
-    // Set up for someone else: take it down before this account's daemon starts.
-    const hostOwner = amikaHostOwner(hostHome())
-    if (hostOwner !== null && hostOwner !== account) await stopHosting()
-    if (hostsThisMac() && tools?.hostdEntry) {
+    // Set up for someone else: taken down before this account's daemon starts (below).
+    const epoch = accountEpoch
+    await serially(async () => {
+      // Signed out or switched while this waited its turn: start nothing for the old account.
+      if (epoch !== accountEpoch || heldToken() !== token) return
+      const hostOwner = amikaHostOwner(hostHome())
+      if (hostOwner !== null && hostOwner !== account) await stopHostingNow()
+      if (!hostsThisMac() || !tools?.hostdEntry) return
       const result = await ensureAmikaHost({
-        token: () => token,
+        token: () => (epoch === accountEpoch ? token : null),
         home: hostHome(),
         hostname: name,
         amikad: tools.amikad ? { path: tools.amikad, version: tools.versions.amikad } : null,
@@ -193,7 +215,8 @@ async function keepAmikaWorking(): Promise<void> {
       })
       if (result === 'ready') setAmikaHostOwner(hostHome(), account)
       if (result === 'failed') warn('this Mac could not be made reachable')
-    }
+    })
+    if (epoch !== accountEpoch) return
     await addOtherMacs(token, name, warn)
   } catch (error) {
     console.warn('[amika-access] upkeep failed:', error instanceof Error ? error.message : String(error))
@@ -249,6 +272,9 @@ async function afterRefresh(outcome: string): Promise<void> {
  * token is dropped at once and the Mac is handed to whoever is signed in now.
  */
 export function amikaAccountChanged(): void {
+  accountEpoch += 1
+  // Another account's Macs are judged afresh.
+  reachedAnotherWay.clear()
   if (!access) return
   keyRegistered = false
   void access.accountChanged().then(afterRefresh)

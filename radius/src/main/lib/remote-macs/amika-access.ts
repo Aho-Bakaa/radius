@@ -87,6 +87,8 @@ export function createAmikaAccess(deps: AmikaAccessDeps) {
       deps.save({ expiresAt: minted.expiresAt, owner: account, token: minted.token })
       return 'renewed'
     } catch (error) {
+      // Answered for whoever was signed in before: it says nothing about the account now.
+      if (started !== generation) return 'failed'
       const failure = failureOf(error)
       if (failure?.status === 401 && SIGNED_OUT_CODES.has(failure.code)) {
         deps.clear()

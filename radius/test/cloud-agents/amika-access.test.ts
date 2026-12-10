@@ -111,6 +111,25 @@ describe('Amika access for the person signed in to Radius', () => {
     assert.equal(await slow, 'failed')
     assert.deepEqual(r.saved(), { expiresAt: NOW + 60 * 60_000, owner: 'acct_b', token: 'amk_pt_v1_for_account_b' })
 
+    // A sign-out answer for the old account never erases the new account's token.
+    let reject!: (error: unknown) => void
+    const refused = new Promise<never>((_, no) => { reject = no })
+    let tries = 0
+    const swap = rig({
+      mint: async () => {
+        tries += 1
+        if (tries === 1) return await refused
+        return { expiresAt: NOW + 60 * 60_000, token: 'amk_pt_v1_new_account' }
+      },
+    })
+    const old = swap.access.refresh()
+    await new Promise((resolve) => setImmediate(resolve))
+    swap.signIn('acct_b')
+    assert.equal(await swap.access.accountChanged(), 'renewed')
+    reject(new CloudAgentsClientError(401, 'session_revoked'))
+    assert.equal(await old, 'failed')
+    assert.equal(swap.saved()?.token, 'amk_pt_v1_new_account')
+
     // Signing out mid-request leaves nothing behind either.
     let free!: () => void
     const held = new Promise<void>((resolve) => { free = resolve })

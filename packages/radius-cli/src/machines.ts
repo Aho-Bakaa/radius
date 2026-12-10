@@ -385,6 +385,28 @@ function amikaInvocation(args: readonly string[]): { args: string[]; program: st
   }
 }
 
+/**
+ * Runs Amika's CLI and waits for it, with the token Radius holds in its
+ * environment only: no shell, and nothing else this process starts sees it.
+ */
+function runAmikaSync(args: readonly string[], stderr: 'pipe' | 'ignore'): ReturnType<typeof spawnSync> & { stdout: string; stderr: string } {
+  const token = radiusAmikaToken()
+  let env: NodeJS.ProcessEnv | undefined
+  if (token.state === 'ready') {
+    try {
+      env = { ...process.env, AMIKA_API_KEY: readFileSync(token.path, 'utf8').trim() }
+    } catch {
+      env = undefined
+    }
+  }
+  return spawnSync(amikaBinary(), [...args], {
+    encoding: 'utf8',
+    ...(env ? { env } : {}),
+    stdio: ['ignore', 'pipe', stderr],
+    timeout: 20_000,
+  }) as ReturnType<typeof spawnSync> & { stdout: string; stderr: string }
+}
+
 /** True when a shared connection to this target is already up. */
 function sharedConnectionAlive(target: string): boolean {
   return spawnSync(sshBinary(), ['-S', controlPath(target), '-O', 'check', 'radius-shared'], { stdio: 'ignore' }).status === 0
@@ -1136,12 +1158,7 @@ function text(value: unknown): string | null {
 
 /** Rigs your Amika account can reach, for pickers. Never throws: says why not instead. */
 export function listAmikaRigs(): AmikaRigListing {
-  const rigList = amikaInvocation(['rig', 'list', '-o', 'json'])
-  const result = spawnSync(rigList.program, rigList.args, {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: 20_000,
-  })
+  const result = runAmikaSync(['rig', 'list', '-o', 'json'], 'pipe')
   if (result.error) {
     return { available: false, reason: 'The Amika CLI is not installed on this Mac.' }
   }
@@ -1166,12 +1183,7 @@ export function listAmikaRigs(): AmikaRigListing {
   // A rig names its host only by id; the hostname a person recognises is on the host list.
   const hostnames = new Map<string, string>()
   if (entries.some((entry) => text((entry as Record<string, unknown> | null)?.host_id))) {
-    const hostList = amikaInvocation(['host', 'list', '-o', 'json'])
-    const hosts = spawnSync(hostList.program, hostList.args, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 20_000,
-    })
+    const hosts = runAmikaSync(['host', 'list', '-o', 'json'], 'ignore')
     try {
       for (const host of JSON.parse(hosts.stdout) as Array<Record<string, unknown>>) {
         const id = text(host.id)
