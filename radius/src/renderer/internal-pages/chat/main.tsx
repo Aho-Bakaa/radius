@@ -4,6 +4,7 @@ import { startChatReplayAfterHandoff } from './replay-startup'
 import { recordChatCreationSeedCheck } from './creation-monitoring'
 import { chatCreationSeed } from './creation-bootstrap'
 import { creationBranchLabel, chatCreationScopeKey } from '@shared/chat/chat-creation-seed'
+import { isRemoteProjectFolderPath } from '@shared/workspaces/remote-project-path'
 import type { ReadSubagents, SendSubagentMessage } from '@inspector/chat-core'
 import { SubagentChatSurface } from './subagent-chat-surface'
 import { useComposerKeybindings } from '@renderer/features/chat/runtime/use-composer-keybindings'
@@ -2787,7 +2788,9 @@ function ChatInternalPage({
     // the turn, so hold the send (composer untouched) and offer to connect
     // instead of letting the provider answer with an auth error. The first
     // message of a new chat goes through here too.
-    if (!options.skipAgentConnectGate && !firstChatSubmit.pendingClientMessageId) {
+    // A project on another Mac runs there: that Mac (or the sign-in this Mac hands
+    // over) answers for the provider, not this Mac's own connection.
+    if (!options.skipAgentConnectGate && !firstChatSubmit.pendingClientMessageId && !isRemoteProjectFolderPath(projectPath)) {
       const connectProvider = runtimeForModelSelection(content.modelSelection).provider
       if (await agentConnectGateRef.current?.gate({ content, options }, connectProvider)) {
         debugChatSend('internal-page:submit-held-agent-connect', {
@@ -3065,6 +3068,7 @@ function ChatInternalPage({
     return true
   }, [
     attachments,
+    projectPath,
     chatCommandResultWaiter,
     draftLatestRef,
     firstChatSubmit,
