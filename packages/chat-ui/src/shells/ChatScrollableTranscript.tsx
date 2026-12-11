@@ -3203,9 +3203,19 @@ const MemoizedTurnGroupContent = React.memo(
 // Scroll helpers
 // ----------------------------------------------------------------------------
 
+const ANCHOR_BOTTOM_THRESHOLD_PX = 50
+const FOLLOW_REJOIN_BOTTOM_THRESHOLD_PX = 2
+
+function isWithinBottomThreshold(container: HTMLElement, thresholdPx: number): boolean {
+  return container.scrollHeight - container.scrollTop - container.clientHeight <= thresholdPx
+}
+
 function isAtBottom(container: HTMLElement): boolean {
-  const threshold = 50
-  return container.scrollHeight - container.scrollTop - container.clientHeight <= threshold
+  return isWithinBottomThreshold(container, ANCHOR_BOTTOM_THRESHOLD_PX)
+}
+
+function isAtBottomForFollowRejoin(container: HTMLElement): boolean {
+  return isWithinBottomThreshold(container, FOLLOW_REJOIN_BOTTOM_THRESHOLD_PX)
 }
 
 /**
@@ -4512,7 +4522,9 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       }
     } else {
       if (isProgrammaticScroll) return
-      shouldAutoScrollRef.current = isAtBottom(container)
+      // Rejoin follow mode only once the viewport reaches the bottom (with a
+      // small tolerance for fractional zoom), not within the 50px anchor zone.
+      shouldAutoScrollRef.current = isAtBottomForFollowRejoin(container)
     }
 
     // Keep the anchor fresh while foreground history paging can prepend turns,

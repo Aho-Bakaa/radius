@@ -2018,9 +2018,16 @@ const MemoizedTurnGroupContent = React.memo(TurnGroupContent, areTurnGroupConten
 // ----------------------------------------------------------------------------
 // Scroll helpers
 // ----------------------------------------------------------------------------
+const ANCHOR_BOTTOM_THRESHOLD_PX = 50;
+const FOLLOW_REJOIN_BOTTOM_THRESHOLD_PX = 2;
+function isWithinBottomThreshold(container, thresholdPx) {
+    return container.scrollHeight - container.scrollTop - container.clientHeight <= thresholdPx;
+}
 function isAtBottom(container) {
-    const threshold = 50;
-    return container.scrollHeight - container.scrollTop - container.clientHeight <= threshold;
+    return isWithinBottomThreshold(container, ANCHOR_BOTTOM_THRESHOLD_PX);
+}
+function isAtBottomForFollowRejoin(container) {
+    return isWithinBottomThreshold(container, FOLLOW_REJOIN_BOTTOM_THRESHOLD_PX);
 }
 /**
  * Pin the transcript to its maximum scroll offset without first reading
@@ -3112,7 +3119,9 @@ export function ChatScrollableTranscript({ userMessageEntries, agentRunEntries, 
         else {
             if (isProgrammaticScroll)
                 return;
-            shouldAutoScrollRef.current = isAtBottom(container);
+            // Rejoin follow mode only once the viewport reaches the bottom (with a
+            // small tolerance for fractional zoom), not within the 50px anchor zone.
+            shouldAutoScrollRef.current = isAtBottomForFollowRejoin(container);
         }
         // Keep the anchor fresh while foreground history paging can prepend turns,
         // or while deferred bodies can still change layout. Other steady-state long

@@ -4076,4 +4076,252 @@ describe('ChatScrollableTranscript assistant actions', () => {
     await renderSubagentTranscript('completed')
     expect(container.textContent).toContain('Worked')
   })
+
+  function setupBottomFollowTranscript({
+    isStreaming = false,
+    virtualized = false,
+  }: {
+    isStreaming?: boolean
+    virtualized?: boolean
+  }) {
+    let explicitContentHeight: number | null = virtualized ? null : 10_000
+    const clientHeight = 400
+    let currentScrollTop = 0
+    let nextFrameId = 0
+    const frames = new Map<number, FrameRequestCallback>()
+
+    const readVirtualListHeight = (scrollElement: HTMLElement): number => {
+      const topSpacer = scrollElement.querySelector<HTMLElement>('[data-chat-virtual-top-spacer="true"]')
+      const bottomSpacer = scrollElement.querySelector<HTMLElement>('[data-chat-virtual-bottom-spacer="true"]')
+      const rowHeights = Array.from(
+        scrollElement.querySelectorAll<HTMLElement>('[data-chat-virtual-row="true"]'),
+      ).reduce((sum, row) => sum + (Number.parseFloat(row.style.height) || 0), 0)
+      return (
+        (topSpacer ? Number.parseFloat(topSpacer.style.height) || 0 : 0) +
+        rowHeights +
+        (bottomSpacer ? Number.parseFloat(bottomSpacer.style.height) || 0 : 0)
+      )
+    }
+
+    const getScrollHeight = (element: HTMLElement): number => {
+      if (element.dataset.streamingStylePart !== 'chat-scroll-container') return 0
+      if (explicitContentHeight !== null) return explicitContentHeight
+      return Math.max(clientHeight, readVirtualListHeight(element))
+    }
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback: FrameRequestCallback) => {
+      const id = ++nextFrameId
+      frames.set(id, callback)
+      return id
+    })
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id: number) => {
+      frames.delete(id)
+    })
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.streamingStylePart === 'chat-scroll-container' ? clientHeight : 0
+    })
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return getScrollHeight(this)
+    })
+
+    const users = Array.from({ length: 20 }, (_, index) =>
+      userEntry(`follow-user-${index}`, index, Date.UTC(2026, 6, 10, 12, index)),
+    )
+    const runs = Array.from({ length: 20 }, (_, index) =>
+      assistantRun(`follow-run-${index}`, index),
+    )
+
+    const renderTranscript = async (
+      nextUsers = users,
+      nextRuns = runs,
+      options?: { suspendAgentContent?: boolean },
+    ) => {
+      await act(async () => {
+        root.render(
+          <ChatScrollableTranscript
+            userMessageEntries={nextUsers}
+            agentRunEntries={nextRuns}
+            renderUserMessage={(entry) => <div>{entry.text}</div>}
+            renderAgentItem={renderAgentItem}
+            visualStyle="inline-start"
+            scrollToBottomOnMount
+            isStreaming={isStreaming}
+            virtualizeTurnGroups={virtualized ? {} : undefined}
+            suspendAgentContent={options?.suspendAgentContent ? { placeholderMinHeight: '1px' } : undefined}
+            suppressEmptyState
+          />,
+        )
+      })
+    }
+
+    const flushFrames = async (count = 1) => {
+      for (let step = 0; step < count; step++) {
+        const pending = [...frames.values()]
+        frames.clear()
+        if (pending.length === 0) break
+        await act(async () => {
+          pending.forEach((callback) => callback(performance.now()))
+        })
+      }
+    }
+
+    return {
+      users,
+      runs,
+      setContentHeight: (nextHeight: number) => {
+        explicitContentHeight = nextHeight
+      },
+      renderTranscript,
+      flushFrames,
+      attachClampedScrollTop: () => {
+        const scroll = container.querySelector<HTMLElement>(
+          '[data-streaming-style-part="chat-scroll-container"]',
+        )!
+        expect(scroll).not.toBeNull()
+        currentScrollTop = Math.max(0, getScrollHeight(scroll) - clientHeight)
+        Object.defineProperty(scroll, 'scrollTop', {
+          configurable: true,
+          get: () => currentScrollTop,
+          set: (value: number) => {
+            const maxScrollTop = Math.max(0, getScrollHeight(scroll) - clientHeight)
+            currentScrollTop = Math.max(0, Math.min(value, maxScrollTop))
+          },
+        })
+        return scroll
+      },
+    }
+  }
+
+  it('does not snap a virtualized transcript back to bottom on small downward movement within 50px', async () => {
+    const harness = setupBottomFollowTranscript({ virtualized: true })
+    await harness.renderTranscript()
+    const scroll = harness.attachClampedScrollTop()
+    await harness.flushFrames(3)
+    const bottomScrollTop = scroll.scrollHeight - scroll.clientHeight
+    expect(bottomScrollTop).toBeGreaterThan(500)
+    expect(scroll.scrollTop).toBe(bottomScrollTop)
+
+    await act(async () => {
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -30 }))
+      scroll.scrollTop = bottomScrollTop - 30
+      scroll.dispatchEvent(new Event('scroll'))
+    })
+    await harness.flushFrames(3)
+    expect(scroll.scrollTop).toBe(bottomScrollTop - 30)
+
+    await act(async () => {
+      scroll.scrollTop = bottomScrollTop - 29
+      scroll.dispatchEvent(new Event('scroll'))
+    })
+    await harness.flushFrames(3)
+    expect(scroll.scrollTop).toBe(bottomScrollTop - 29)
+  })
+
+  it('does not pull a streaming transcript to bottom when user scroll ends 30px above bottom', async () => {
+    const harness = setupBottomFollowTranscript({ isStreaming: true })
+    await harness.renderTranscript()
+    const scroll = harness.attachClampedScrollTop()
+    await harness.flushFrames(2)
+
+    await act(async () => {
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -60 }))
+      scroll.scrollTop = 9_540
+      scroll.dispatchEvent(new Event('scroll'))
+      scroll.scrollTop = 9_570
+      scroll.dispatchEvent(new Event('scroll'))
+    })
+
+    harness.setContentHeight(10_200)
+    await harness.flushFrames(12)
+    expect(scroll.scrollTop).toBe(9_570)
+  })
+
+  it('rejoins follow mode once scrolled to the bottom and follows new output', async () => {
+    const harness = setupBottomFollowTranscript({ isStreaming: true, virtualized: true })
+    await harness.renderTranscript()
+    const scroll = harness.attachClampedScrollTop()
+    await harness.flushFrames(2)
+    const initialBottom = scroll.scrollHeight - scroll.clientHeight
+
+    await act(async () => {
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -30 }))
+      scroll.scrollTop = initialBottom - 30
+      scroll.dispatchEvent(new Event('scroll'))
+    })
+    await harness.flushFrames(2)
+    expect(scroll.scrollTop).toBe(initialBottom - 30)
+
+    // Within 2px tolerance (fractional zoom) at the bottom rejoins follow mode.
+    await act(async () => {
+      scroll.scrollTop = initialBottom - 1
+      scroll.dispatchEvent(new Event('scroll'))
+    })
+    await harness.flushFrames(2)
+
+    const nextContentHeight = scroll.scrollHeight + 300
+    harness.setContentHeight(nextContentHeight)
+    await harness.flushFrames(30)
+    expect(scroll.scrollTop).toBeGreaterThan(initialBottom - 1)
+    expect(scroll.scrollTop).toBeCloseTo(nextContentHeight - 400, 0)
+  })
+
+  it('enforces the 2px follow-rejoin boundary without breaking MutationObserver follow once rejoined', async () => {
+    const harness = setupBottomFollowTranscript({ isStreaming: false, virtualized: false })
+    await harness.renderTranscript()
+    const scroll = harness.attachClampedScrollTop()
+    await harness.flushFrames(2)
+    expect(scroll.scrollTop).toBe(9_600)
+
+    // Scroll up 30px without a WheelEvent (e.g. scrollbar drag / PageUp), then move to 3px above bottom.
+    await act(async () => {
+      scroll.scrollTop = 9_570
+      scroll.dispatchEvent(new Event('scroll'))
+      scroll.scrollTop = 9_597
+      scroll.dispatchEvent(new Event('scroll'))
+    })
+    await harness.flushFrames(3)
+
+    // New DOM content arriving while 3px above bottom must NOT snap back to bottom.
+    const nextUsers20 = [...harness.users, userEntry('follow-user-20', 20, Date.UTC(2026, 6, 10, 12, 20))]
+    const nextRuns20 = [...harness.runs, assistantRun('follow-run-20', 20)]
+    harness.setContentHeight(10_200)
+    await harness.renderTranscript(nextUsers20, nextRuns20)
+    await harness.flushFrames(4)
+    expect(scroll.scrollTop).toBe(9_597)
+
+    // Scrolling to 2px above bottom (9800 - 2 = 9798) or fractional 1.5px rejoins follow mode.
+    await act(async () => {
+      scroll.scrollTop = 9_798
+      scroll.dispatchEvent(new Event('scroll'))
+    })
+    await harness.flushFrames(2)
+
+    const nextUsers21 = [...nextUsers20, userEntry('follow-user-21', 21, Date.UTC(2026, 6, 10, 12, 21))]
+    const nextRuns21 = [...nextRuns20, assistantRun('follow-run-21', 21)]
+    harness.setContentHeight(10_400)
+    await harness.renderTranscript(nextUsers21, nextRuns21)
+    await harness.flushFrames(4)
+    expect(scroll.scrollTop).toBe(10_000)
+  })
+
+  it('preserves the 50px bottom anchor threshold in readTranscriptScrollAnchor during layout suspension', async () => {
+    const harness = setupBottomFollowTranscript({ isStreaming: false, virtualized: false })
+    await harness.renderTranscript()
+    const scroll = harness.attachClampedScrollTop()
+    await harness.flushFrames(2)
+
+    // Leave follow mode 30px above bottom (inside 50px anchor zone, outside 2px rejoin zone).
+    await act(async () => {
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -30 }))
+      scroll.scrollTop = 9_570
+      scroll.dispatchEvent(new Event('scroll'))
+    })
+    await harness.flushFrames(2)
+    expect(scroll.scrollTop).toBe(9_570)
+
+    // Transitioning into suspended content still reads { kind: 'bottom' } via isAtBottom (50px).
+    await harness.renderTranscript(harness.users, harness.runs, { suspendAgentContent: true })
+    await harness.flushFrames(2)
+    expect(scroll.scrollTop).toBe(9_600)
+  })
 })
