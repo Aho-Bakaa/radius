@@ -135,6 +135,7 @@ export const RADIUS_AUTOMATION_CAPABILITIES: Record<string, number> = {
   'groups.move': 1,
   'groups.rename': 1,
   'groups.show': 1,
+  'machines.targets': 1,
   'tabs.close': 1,
   'tabs.focus': 1,
   'tabs.get': 1,
@@ -152,6 +153,33 @@ export const RADIUS_AUTOMATION_CAPABILITIES: Record<string, number> = {
   'windows.list': 1,
   'spaces.list': 1,
   'spaces.get': 1,
+}
+
+/**
+ * A place the running app's switch_workspace tool can move an agent session
+ * to, as the app sees it (`radius app machines`). `kind` says how it is
+ * reached: a Radius Cloud Mac, a Mac added with `radius machine add` (ssh or
+ * `amika:<rig>`), or a host from the person's ssh config not added yet.
+ */
+export type RadiusAppMachineHost = {
+  /** What to pass as switch_workspace's `machine`. */
+  name: string
+  displayName?: string
+  kind: 'cloud_mac' | 'machine' | 'ssh_host'
+  /** An ssh destination, `amika:<rig>`, or `cloud:<vm>`. */
+  target: string
+  user?: string
+  hostname?: string
+  /** Cloud Macs only: `running`, `stopped`, `starting`… */
+  cloudVmState?: string
+}
+
+export type RadiusAppMachines = {
+  /** Agent sessions here are offered switch_workspace (Settings, AI, Other Macs). */
+  otherMacs: boolean
+  /** Radius Cloud Macs can be used, and spun up on demand, by this account. */
+  cloudMacs: boolean
+  hosts: RadiusAppMachineHost[]
 }
 
 /** Shared CLI/server validation: never silently choose one move destination. */

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 
 import {
   createLoginShellEnvProtocolParser,
+  getEnhancedPath,
   getShellEnhancedProcessEnv,
   mergePathValues,
   resetLoginShellEnvCache,
@@ -66,12 +67,52 @@ async function withEnv<T>(
   }
 }
 
+function withPlatform<T>(platform: NodeJS.Platform, run: () => T): T {
+  const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')
+  Object.defineProperty(process, 'platform', { value: platform })
+  try {
+    return run()
+  } finally {
+    if (originalPlatform) Object.defineProperty(process, 'platform', originalPlatform)
+  }
+}
+
 test('mergePathValues keeps first occurrence and drops duplicates and blanks', () => {
-  assert.equal(
-    mergePathValues('/a:/b', '/b:/c', '', undefined, '/a:/d'),
-    '/a:/b:/c:/d',
-  )
-  assert.equal(mergePathValues(undefined, null), '')
+  withPlatform('darwin', () => {
+    assert.equal(
+      mergePathValues('/a:/b', '/b:/c', '', undefined, '/a:/d'),
+      '/a:/b:/c:/d',
+    )
+    assert.equal(mergePathValues(undefined, null), '')
+  })
+})
+
+test('mergePathValues uses the Windows delimiter and keeps drive colons', () => {
+  withPlatform('win32', () => {
+    assert.equal(
+      mergePathValues('C:\\a;C:\\b', 'C:\\b;D:\\c', '', undefined, 'C:\\a'),
+      'C:\\a;C:\\b;D:\\c',
+    )
+  })
+})
+
+test('getEnhancedPath adds no POSIX fallback directories on Windows', () => {
+  const previousPath = process.env.PATH
+  const previousBun = process.env.BUN_INSTALL
+  process.env.PATH = 'C:\\x;D:\\y'
+  delete process.env.BUN_INSTALL
+  try {
+    withPlatform('win32', () => {
+      const result = getEnhancedPath()
+      assert.ok(!result.includes('/opt/homebrew/bin'), `unexpected POSIX fallback in ${result}`)
+      assert.equal(result, 'C:\\x;D:\\y')
+    })
+  } finally {
+    if (previousPath === undefined) delete process.env.PATH
+    else process.env.PATH = previousPath
+    if (previousBun === undefined) delete process.env.BUN_INSTALL
+    else process.env.BUN_INSTALL = previousBun
+  }
 })
 
 test('login shell protocol completes only on its end frame across arbitrary chunks', () => {

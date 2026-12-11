@@ -50,6 +50,7 @@ function fakeRemote(overrides: ConstructorParameters<typeof ClaudeCodeRemoteSess
     listHosts: () => [{ name: 'mini', target: 'dev@mini.local', machineId: `m_${'d'.repeat(32)}` }],
     prepareHost: async () => ({ home: '/Users/dev', arch: 'arm64', installed: false }),
     resolveAuth: async () => ({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok' }, source: 'stored-token' }),
+    hostSignedIn: async () => false,
     mirrorFolder: async (from, to) => { mirrored.push({ from: describe(from), to: describe(to) }) },
     copyTranscript: async (...args) => { moved.push(args) },
     folderExists: async (_place, folder) => folder === '/Users/dev/app',
@@ -195,6 +196,32 @@ test('a destination is checked before anything is stopped, and each problem is a
   assert.match(await message(unreachable, '/Users/dev/app'), /Connection refused/)
 })
 
+test('with no sign-in to hand over, a Mac signed in to Claude Code on its own uses that login', async () => {
+  const checked: string[] = []
+  const { sessions } = fakeRemote({
+    resolveAuth: async () => null,
+    hostSignedIn: async (host, plan) => { checked.push(`${host.name}@${plan.version}`); return true },
+  })
+  assert.deepEqual(await sessions.resolveDestination({ host: 'mini', cwd: '/Users/dev/app' }, {}), { ok: true, location: { host: 'mini', cwd: '/Users/dev/app' } })
+  const { remote } = await sessions.prepareSpawn({
+    location: { host: 'mini', cwd: '/Users/dev/app' },
+    localCwd: '/Users/me/code/app',
+    sessionEnv: {},
+    claudeHome: '/Users/me/.claude',
+    options: {},
+  })
+  // Nothing is handed over: Claude Code there signs itself in.
+  assert.deepEqual(remote.env, {})
+  assert.deepEqual(checked, ['mini@0.3.312', 'mini@0.3.312'])
+
+  // A sign-in from here still wins, and the other Mac is not asked.
+  checked.length = 0
+  const handed = fakeRemote({ hostSignedIn: async () => { checked.push('asked'); return true } }).sessions
+  const started = await handed.prepareSpawn({ location: { host: 'mini', cwd: '/Users/dev/app' }, localCwd: '/Users/me/code/app', sessionEnv: {}, claudeHome: '/Users/me/.claude', options: {} })
+  assert.deepEqual(started.remote.env, { CLAUDE_CODE_OAUTH_TOKEN: 'tok' })
+  assert.deepEqual(checked, [])
+})
+
 test('no folder means the home folder on that Mac, and ~ is a folder in it', async () => {
   const asked: string[] = []
   const { sessions } = fakeRemote({ folderExists: async (_place, folder) => { asked.push(folder); return true } })
@@ -287,6 +314,9 @@ test('Cloud Mac aliases, system instructions, packaged defaults, and tool descri
   assert.match(prompt, /Never refer to Radius Cloud Macs as "xnu" or "xnulinux"/)
   assert.match(prompt, /call that tool directly with "Cloud Mac"/)
   assert.match(prompt, /tell them Radius Cloud Macs are not enabled in this session/)
+  // Setting a Mac up is discoverable from the CLI, while the work itself still moves with the tool.
+  assert.match(prompt, /radius machine targets --json/)
+  assert.doesNotMatch(prompt, /`radius machine`:/)
 
   // No existing Cloud Macs yet: advertises "Cloud Mac" as created on demand.
   const emptyCloud = switchWorkspaceDescription([], null, { cloudMacsEnabled: true })

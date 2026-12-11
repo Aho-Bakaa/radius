@@ -82,6 +82,14 @@ extraResources:
       - '**/*'
       - '!**/._*'
       - '!**/.DS_Store'
+  # Amika's CLI, host daemon and amikad, staged by `pnpm stage:amika-runtime`
+  # from the releases pinned in resources/amika-runtime.json.
+  - from: resources/amika
+    to: amika
+    filter:
+      - '**/*'
+      - '!**/._*'
+      - '!**/.DS_Store'
   - from: resources/radius-cli
     to: cli
     filter:

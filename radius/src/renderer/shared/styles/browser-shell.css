@@ -2240,6 +2240,27 @@ html, body, #app {
   transition: bottom var(--chat-composer-bottom-motion-duration) cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Keep the transcript viewport clear of the command tray and composer. The
+   tray reserves its expanded height for as long as there are tasks. */
+[data-browser-shell-chat-presentation='fullscreen'] > :has(> [data-chat-input-frame] [data-background-tasks-strip]) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--chat-bottom-dock-height, 0px);
+
+  > [data-chat-transcript-frame] {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    min-height: 0;
+    --chat-transcript-bottom-inset: 0px;
+  }
+
+  > [data-chat-input-frame] {
+    position: static;
+    flex: none;
+  }
+}
+
 [data-browser-shell-chat-presentation='fullscreen'] [data-chat-input-backing] {
   position: absolute;
   z-index: 0;

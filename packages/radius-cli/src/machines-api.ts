@@ -1,4 +1,4 @@
-import { addMachine, commandConnection, isMachineName, MachineError, normalizeSshTarget, readMachines, type MachineErrorKind } from './machines.js'
+import { addMachine, amikaBinary, amikaRigOf, amikaTokenDirectory, clearRadiusAmikaToken, commandConnection, isMachineName, MachineError, normalizeSshTarget, radiusAmikaToken, radiusAmikaTokenExpiry, radiusAmikaTokenOwner, readMachines, saveRadiusAmikaToken, type MachineErrorKind } from './machines.js'
 import { listSshConfigHosts } from './ssh-config.js'
 
 /**
@@ -40,6 +40,18 @@ export function listRemoteMachines(): RemoteMachine[] {
 export function remoteCommandFor(target: string): RemoteCommand {
   return commandConnection(target)
 }
+
+/** True for a target that is reached through Amika (`amika:<rig>`). */
+export function isAmikaTarget(target: string): boolean {
+  return amikaRigOf(target) !== null
+}
+
+/**
+ * The short-lived Amika token the Radius app holds for the person signed in to
+ * it. While one is saved, Amika's CLI runs as that person: no Amika account
+ * and no `amika auth login`. Saved readable by this user only.
+ */
+export { amikaBinary, amikaTokenDirectory, clearRadiusAmikaToken, radiusAmikaToken, radiusAmikaTokenExpiry, radiusAmikaTokenOwner, saveRadiusAmikaToken }
 
 export interface SshHost {
   /** The name in the ssh config: what is handed to ssh. */

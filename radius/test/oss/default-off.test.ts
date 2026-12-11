@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
 
-import { cloudAgentsBaseUrl } from '../../src/main/lib/cloud-agents/client.ts'
+import { amikaControlPlaneUrl, cloudAgentsBaseUrl } from '../../src/main/lib/cloud-agents/client.ts'
 import { startupNativeAuthMode } from '../../src/main/features/nux/nux-returning-auth.ts'
 import { createNuxSkipController } from '../../src/main/features/nux/nux-skip.ts'
 import { shouldRecordChatTelemetry } from '../../src/main/lib/observability/chat-telemetry/config.ts'
@@ -34,6 +34,16 @@ test('Cloud Agents defaults OFF even on packaged nightly builds unless explicitl
     cloudAgentsBaseUrl({ RADIUS_CLOUD_AGENTS_URL: 'https://custom.example.com/' }, { isPackaged: false }),
     'https://custom.example.com',
   )
+})
+
+test('Amika access is off in a build without hosted sign-in, and on for signed-in users of one that has it', () => {
+  assert.equal(amikaControlPlaneUrl({}), null)
+  assert.equal(amikaControlPlaneUrl({}, { signInConfigured: false }), null)
+  assert.equal(amikaControlPlaneUrl({ RADIUS_CLOUD_AGENTS_ENABLED: '1' }, { signInConfigured: false }), null)
+  assert.equal(amikaControlPlaneUrl({}, { signInConfigured: true }), 'https://cloud-agents.radiusbrowser.com')
+  assert.equal(amikaControlPlaneUrl({ RADIUS_AMIKA: '0' }, { signInConfigured: true }), null)
+  assert.equal(amikaControlPlaneUrl({ RADIUS_CLOUD_AGENTS_ENABLED: '0' }, { signInConfigured: true }), null)
+  assert.equal(amikaControlPlaneUrl({ RADIUS_CLOUD_AGENTS_URL: 'https://custom.example.com/' }, { signInConfigured: true }), 'https://custom.example.com')
 })
 
 test('NUX returning-auth never triggers reauth when WorkOS auth is disabled', async () => {

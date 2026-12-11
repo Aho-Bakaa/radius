@@ -2460,6 +2460,7 @@ export class ClaudeCodeSessionManager {
   private finishTurn(session: ClaudeCodeSession, turn: AttachedTurn, payload: BrowserShellChatEndPayload): void {
     if (turn.finished) return
     turn.finished = true
+    cancelPermissionsForRequest(turn.requestId)
     if (session.currentTurn === turn) session.snapshotPendingTaskIds?.clear()
     if (session.holdReleaseTimer) {
       clearTimeout(session.holdReleaseTimer)

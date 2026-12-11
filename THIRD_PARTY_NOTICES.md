@@ -59,6 +59,7 @@ under [`radius/resources/licenses/`](./radius/resources/licenses/).
 | **PDF.js** (`pdfjs-dist` 5.7.284) | Apache-2.0 (+ component notices) | PDF rendering runtime. | [`PDFjs-Apache-2.0.txt`](./radius/resources/licenses/PDFjs-Apache-2.0.txt) |
 | **Tesseract.js / Tesseract.js-core** (7.0.0) | Apache-2.0 | OCR runtime (`@tesseract.js-data/eng` language data fetched on demand). | [`Tesseract-Apache-2.0.txt`](./radius/resources/licenses/Tesseract-Apache-2.0.txt) |
 | **DOMPurify** | Apache-2.0 (dual-licensed MPL-2.0 OR Apache-2.0) | Used under Apache-2.0. | — |
+| **Amika CLI, amika-hostd, amikad** (0.29.1 / 0.9.1 / 0.5.0) | Apache-2.0 | Bundled unmodified from Amika's GitHub releases (`https://github.com/gofixpoint/amika`), pinned by SHA-256 in `radius/resources/amika-runtime.json`. Reach a person's other Macs, and make a Mac reachable. | [`Amika-Apache-2.0.txt`](./radius/resources/licenses/Amika-Apache-2.0.txt) |
 
 ---
 

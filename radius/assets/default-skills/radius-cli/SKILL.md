@@ -1,6 +1,6 @@
 ---
 name: radius-cli
-description: Operate and automate Radius Browser with the `radius` CLI. Use when listing, opening, navigating, focusing, closing, splitting, separating, grouping, moving tabs between groups, moving tabs or groups between Spaces, or waiting for tabs; inspecting windows or app status; consuming workspace events; writing setup scripts; selecting among multiple Radius instances; diagnosing CLI errors and installation problems; or when asked to do anything on another of the user's Macs (Mac mini, Mac Studio, a remote or cloud Mac), which is done by moving the session with switch_workspace, not with ssh.
+description: Operate and automate Radius Browser with the `radius` CLI. Use when listing, opening, navigating, focusing, closing, splitting, separating, grouping, moving tabs between groups, moving tabs or groups between Spaces, or waiting for tabs; inspecting windows or app status; consuming workspace events; writing setup scripts; selecting among multiple Radius instances; diagnosing CLI errors and installation problems; or when asked to do anything on a Radius Cloud Mac or another of the user's Macs (Mac mini, Mac Studio, an ssh host, an Amika Mac): list targets with `radius machine targets`, set one up (including installing Radius over ssh), then move the session with switch_workspace, not with ssh.
 ---
 
 # Radius CLI
@@ -9,13 +9,47 @@ Use the `radius` command to inspect and change the live Radius workspace. Prefer
 
 ## Work on a Cloud Mac or another Mac: move the session, do not ssh
 
-Radius provides its own managed, on-demand **Radius Cloud Macs** (hosted macOS VMs) and also supports the person's own SSH Macs (Mac mini, Mac Studio). When the person asks for a cloud Mac, Mac VM, cloud VM, remote sandbox, or work on another of their Macs ("move to a cloud VM", "spin up a Cloud Mac", "open a worktree on my Mac Studio", "run the tests on the mini"), do not do it from here with `ssh`, `scp`, `rsync`, `radius --on` or `radius machine`. Call the `switch_workspace` tool (Claude Code: `mcp__radius_workspace__switch_workspace`) first:
+A session can run in four kinds of places: **this Mac** (`local`), a **Radius Cloud Mac** (Radius's managed, on-demand macOS VMs), a **Mac from the person's ssh config** (Mac mini, Mac Studio…), or a **Mac reached through Amika** (`amika:<rig>`, for Macs behind a router or in a cloud; each Mac signed in to Radius registers itself there). Whatever the kind, the work itself moves with the `switch_workspace` tool (Claude Code: `mcp__radius_workspace__switch_workspace`), never with `ssh`, `scp`, `rsync` or `radius --on`.
 
-- **Radius Cloud Macs:** Always refer to them as "Cloud Mac" or "Radius Cloud Mac" (never "xnu" or "xnulinux", and never confuse a personal `~/.ssh/config` host like `xnu` with a Radius Cloud Mac). Pass `machine: "Cloud Mac"` to reuse/wake an existing Cloud Mac or spin up a new one on demand, or `machine: "New Cloud Mac"` to spin up a fresh one. Use Cloud Macs for cloud/VM requests, isolated/disposable macOS work, or tasks that keep running while the laptop sleeps; Radius syncs memory and transcripts automatically and shows the Cloud Mac desktop live in-chat. If no Radius Cloud Mac option is listed in `switch_workspace`, say Radius Cloud Macs are not enabled in this session rather than offering unrelated SSH hosts.
-- **Personal SSH Macs:** Its description also lists personal Macs added to Radius and hosts from `~/.ssh/config`. Pick one only when the person names that machine or asks for work already living there. Give `path` when you know the folder there; leave it out to start in that Mac's home folder and look around.
-- After the tool says the move is scheduled, end the reply. The conversation continues on that Mac by itself, and your file and shell tools run there. Move back with `machine: "local"`.
-- Personal SSH Macs need nothing installed beforehand: Radius puts its pinned agent runtime there over ssh on the first move (ssh key login required; if ssh asks for a password, give the person the command the tool prints and stop).
-- `radius --on <mac> …` drives the Radius app on that Mac (its windows, tabs and chats) and needs that app running there. Use it only for that, never to do the work itself.
+### 1. See the possible targets
+
+```bash
+radius machine targets --json           # every target, whether it is ready, and how to set it up
+radius machine targets --check --json   # also connects to each added Mac to see how it is doing
+```
+
+Each entry in `targets` has:
+
+- `machine`: what to pass to `switch_workspace` as `machine`.
+- `kind`: `local`, `cloud_mac`, `machine` (added with `radius machine add`, `via` ssh or amika), `ssh_host` (in `~/.ssh/config`, not added yet) or `amika_rig` (an Amika rig not added yet).
+- `move`: `ready` (move now), `setup` (run its `setup` commands first), `needs_person` (only a person can continue: give them `person`), `unavailable` (`note` says why), `unchecked` (add `--check`).
+- `setup`: commands you may run yourself, in order, to make it ready.
+- `installRadius`: commands that install the Radius app there and start it, only needed for `radius --on <machine>` (a moved session does not need Radius there).
+- `person`: the line a person runs in a terminal (a password, a code, a new host key).
+
+`app.reachable: false` means the Radius app on this Mac could not be asked, so Cloud Macs are unknown; `app.otherMacs: false` means `switch_workspace` is off (Radius Settings, AI, Other Macs). `amika.available: false` carries the reason and, when there is one, the command that fixes it.
+
+### 2. Set it up when it is not ready
+
+- **Radius Cloud Mac:** nothing to set up. `machine: "Cloud Mac"` reuses or wakes one, or spins one up; `machine: "New Cloud Mac"` always makes a fresh one. Always call them "Cloud Mac" or "Radius Cloud Mac" (never "xnu" or "xnulinux"), and never confuse an ssh config host such as `xnu` with one. If no Cloud Mac is ready in `targets`, say Radius Cloud Macs are not enabled rather than offering ssh hosts.
+- **ssh config host:** needs only ssh key login. Usually `move` is already `ready` (the first move adds it). Otherwise run its `setup` (`radius machine add <host> --without-radius --json`). When the person also wants the Radius app there (so `radius --on` can drive its tabs and chats), run `installRadius`:
+
+  ```bash
+  radius machine add <host> --install --json         # installs Radius there over ssh (no sudo) and connects
+  radius --on <name> app status --launch --json      # starts it; needs someone logged in at that Mac's screen
+  ```
+
+  Run the installer by hand with `radius app install-script | ssh <host> sh -s`.
+- **Amika Mac:** it already runs a signed-in Radius, and Radius adds it here by itself within a few minutes. To use it at once, run its `setup` (`radius machine add amika:<rig> --name <machine> --without-radius --json`), then move to its `machine`. When Amika needs a sign-in, `amika.command` (or an added Mac's `person`) says what to run; opening Radius on this Mac signed in also renews it.
+- **Added Mac that needs a person** (`needs_login`, `host_key_changed`, `identity_changed`): do not work around it. Give the person the `person` command, stop, and check again with `radius machine targets --check --json` once they say it is done.
+- Every `radius machine` failure prints one JSON error; when `error.details.command` is present, it is the line a person runs. Exit status `6` is a machine failure, `3` an unknown machine name.
+
+### 3. Move the session
+
+Call `switch_workspace` with `machine` from `targets` and, when you know it, `path` (an absolute folder there, or `~/…`; leave it out to start in that Mac's home folder). A Mac you just added is found when you call the tool, even if the tool's own list predates it. When the tool says the move is scheduled, end the reply: the conversation continues on that Mac by itself, and your file and shell tools run there. Move back with `machine: "local"`.
+
+- Files are not copied between Macs: the folder must already exist there. Asked for one that does not, the tool says what does.
+- `radius --on <machine> …` drives the Radius app on that Mac (its windows, tabs and chats) and needs that app running there. Use it only for that, never to do the work itself.
 - No `switch_workspace` tool in this session means working on other Macs is off: say it is in Radius Settings, AI, Other Macs.
 
 ## Start safely
@@ -206,3 +240,4 @@ Use `radius --help` and the current documentation for version-specific behavior:
 - `https://radiusbrowser.com/docs/radius-cli/troubleshooting`
 - `https://radiusbrowser.com/docs/radius-cli/events`
 - `https://radiusbrowser.com/docs/radius-cli/multiple-instances`
+- `https://radiusbrowser.com/docs/radius-cli/machines`

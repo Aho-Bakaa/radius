@@ -3452,13 +3452,17 @@ function ChatInternalPage({
     if (!chatApi?.connectAuth) return { status: 'needs-settings' }
     return await chatApi.connectAuth({ provider })
   }, [])
+  const checkProjectPathRef = useLatestRef(projectPath)
   const checkAgentHarness = React.useCallback(async (
     provider: string,
   ): Promise<BrowserShellAgentHarnessConnectResponse> => {
     const chatApi = getRadiusCoreChatApi()
     if (!chatApi?.connectAuth) return { status: 'not-connected' }
-    return await chatApi.connectAuth({ provider, mode: 'check' })
-  }, [])
+    // The folder lets the main process answer for a project on another Mac,
+    // whose chats run there and bring their own sign-in.
+    const folder = checkProjectPathRef.current
+    return await chatApi.connectAuth({ provider, mode: 'check', ...(folder ? { projectPath: folder } : {}) })
+  }, [checkProjectPathRef])
   const openAgentSettings = React.useCallback(() => {
     void window.browserShell.openSettings({ section: 'chat' })
   }, [])

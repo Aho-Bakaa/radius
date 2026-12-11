@@ -81,7 +81,8 @@ Choose one destination. Split panes move together. Moves do not switch Spaces.
 --index is a zero-based group insertion index (default: append).
 Use --json for move receipts and --if-workspace-revision to guard stale state.
 
-Other Macs: radius machine --help (agents in a Radius chat: move with the switch_workspace tool, not ssh or --on)
+Other Macs: radius machine targets lists where a session can move (Cloud Macs, added Macs, ssh hosts, Amika rigs)
+  and how to set each up; radius machine --help. Agents in a Radius chat move with the switch_workspace tool, not ssh or --on.
 
 Agents outside Radius (Claude Code, Codex, Cursor):
   radius setup [claude|codex|cursor]   install the skill and the radius MCP server

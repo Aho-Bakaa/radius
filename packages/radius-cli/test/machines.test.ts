@@ -199,6 +199,8 @@ const dir = process.env.FAKE_SSH_DIR
 // "Is a shared connection up?" is asked before every Amika command; it is not a connection itself.
 if (args.includes('-O') && args[args.indexOf('-O') + 1] === 'check') process.exit(fs.existsSync(dir + '/master') ? 0 : 255)
 fs.appendFileSync(dir + '/calls.jsonl', JSON.stringify(args) + '\\n')
+// Which Amika key each call ran with: Radius hands its own token to Amika's CLI in the environment only.
+fs.appendFileSync(dir + '/keys.jsonl', JSON.stringify(process.env.AMIKA_API_KEY || null) + '\\n')
 const scenario = fs.existsSync(dir + '/scenario') ? fs.readFileSync(dir + '/scenario', 'utf8').trim() : 'ok'
 const installed = fs.existsSync(dir + '/installed')
 const remote = args[args.length - 1]
@@ -613,6 +615,73 @@ test('amika: a lapsed sign-in says to sign in to Amika, for add, ls and --on ali
     const routed = await run(['--on', 'demo-mac', 'tab', 'list', '--json'])
     assert.equal(routed.code, 6)
     assert.equal(errorDetails(routed.stderr).details.command, 'amika auth login')
+  })
+})
+
+function writeRadiusAmikaToken(env: NodeJS.ProcessEnv, token: string, expiresAt: number, mode = 0o600): void {
+  const directory = join(env.RADIUS_HOME!, 'amika')
+  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  writeFileSync(join(directory, 'principal-token'), token, { mode })
+  chmodSync(join(directory, 'principal-token'), mode)
+  writeFileSync(join(directory, 'principal-token.json'), JSON.stringify({ version: 1, expiresAt }), { mode: 0o600 })
+}
+
+function amikaKeys(dir: string): Array<string | null> {
+  return existsSync(join(dir, 'keys.jsonl'))
+    ? readFileSync(join(dir, 'keys.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as string | null)
+    : []
+}
+
+test('amika: the token Radius holds signs in to Amika, in the environment only, with no `amika auth login`', async () => {
+  await withFakeSsh(async ({ calls, dir, env, run }) => {
+    writeRadiusAmikaToken(env, 'amk_pt_v1_radius_issued_token', Date.now() + 30 * 60_000)
+    const added = await run(['machine', 'add', 'amika:demo-mac', '--json'])
+    assert.equal(added.code, 0, added.stderr)
+    assert.ok(calls().length > 0)
+    // Amika's CLI got the same arguments as ever, and the token only through its environment.
+    for (const args of calls()) {
+      assert.deepEqual(args.slice(0, 3), ['rig', 'ssh', '-T'])
+      assert.equal(args.some((arg) => arg.includes('amk_pt_v1')), false)
+    }
+    assert.deepEqual([...new Set(amikaKeys(dir))], ['amk_pt_v1_radius_issued_token'])
+  })
+})
+
+test('amika: an expired, missing or loosely-permissioned Radius token is never handed to Amika', async () => {
+  await withFakeSsh(async ({ dir, env, run }) => {
+    // No token from Radius: Amika's own sign-in is used, as before.
+    assert.equal((await run(['machine', 'add', 'amika:demo-mac', '--json'])).code, 0)
+    // Expired.
+    writeRadiusAmikaToken(env, 'amk_pt_v1_expired', Date.now() + 5_000)
+    await run(['machine', 'ls', '--json'])
+    // Readable by others: someone else may have planted or read it.
+    writeRadiusAmikaToken(env, 'amk_pt_v1_loose', Date.now() + 30 * 60_000, 0o644)
+    await run(['machine', 'ls', '--json'])
+    assert.deepEqual([...new Set(amikaKeys(dir))], [null])
+  })
+})
+
+test('amika: a key already in the environment is a person using their own Amika account, and wins', async () => {
+  await withFakeSsh(async ({ dir, env, run }) => {
+    writeRadiusAmikaToken(env, 'amk_pt_v1_radius_issued_token', Date.now() + 30 * 60_000)
+    env.AMIKA_API_KEY = 'amk_personal_key'
+    assert.equal((await run(['machine', 'add', 'amika:demo-mac', '--json'])).code, 0)
+    assert.deepEqual([...new Set(amikaKeys(dir))], ['amk_personal_key'])
+  })
+})
+
+test('amika: where Radius signs in, a lapsed token says to open Radius, never to run `amika auth login`', async () => {
+  await withFakeSsh(async ({ env, run, scenario }) => {
+    writeRadiusAmikaToken(env, 'amk_pt_v1_radius_issued_token', Date.now() + 30 * 60_000)
+    await run(['machine', 'add', 'amika:demo-mac', '--json'])
+    scenario('amika-signed-out')
+    for (const expiresAt of [Date.now() + 30 * 60_000, Date.now() - 1_000]) {
+      writeRadiusAmikaToken(env, 'amk_pt_v1_radius_issued_token', expiresAt)
+      const add = errorDetails((await run(['machine', 'add', 'amika:other', '--json'])).stderr)
+      assert.equal(add.details.kind, 'needs_login')
+      assert.equal(add.details.command, undefined)
+      assert.match(String(add.details.hint), /Open Radius/u)
+    }
   })
 })
 

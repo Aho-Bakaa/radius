@@ -318,6 +318,35 @@ test('ExitPlanMode restores bypass and does not prompt for the first implementat
   await manager.closeAll()
 })
 
+test('withdrawing a Claude approval clears the prompt and rejects late replies', async () => {
+  const { manager, clients, capturedOptions } = promptingHarness()
+  const human = recordingSink()
+  const request = startRequest({ conversationId: 'conv-withdraw-permission' })
+  const turn = manager.startTurn({ requestId: request.requestId, chatId: request.sessionId, cwd: '/tmp', request, sink: human.sink })
+  try {
+    await waitUntil(() => clients.length === 1 && clients[0].sent.length === 1)
+    const canUseTool = (capturedOptions[0].sdkOptions as { canUseTool: CanUseTool }).canUseTool
+    const controller = new AbortController()
+    const response = canUseTool('Bash', { command: 'pwd' }, {
+      toolUseID: 'withdrawn-tool',
+      signal: controller.signal,
+    })
+    await waitUntil(() => pendingPermission(human) !== null)
+    const { permissionId } = pendingPermission(human)!
+
+    controller.abort()
+    assert.equal((await response).behavior, 'deny')
+    assert.equal(resolvePermissionReply({ requestId: request.requestId, permissionId, decision: 'allow_once' }), false)
+    assert.ok(human.events.some((item) => item.kind === 'permission.cancelled'
+      && item.payload.permissionId === permissionId && item.payload.toolId === 'withdrawn-tool'))
+
+    clients[0].push({ type: 'result', subtype: 'success', is_error: false })
+    await turn
+  } finally {
+    await manager.closeAll()
+  }
+})
+
 test('deny guidance from the approval card reaches the SDK deny message', async () => {
   const { manager, clients, capturedOptions } = promptingHarness()
   const human = recordingSink()

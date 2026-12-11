@@ -1816,6 +1816,8 @@ test('subagent permission prompts surface with attribution and fail closed on ti
   assert.ok(prompt, 'permission prompt event carries subagent attribution')
   const promptSummary = String((prompt?.payload as { request?: { summary?: unknown } }).request?.summary)
   assert.ok(promptSummary.includes('survey repo'))
+  assert.ok(human.events.some((event) => event.kind === 'permission.expired'
+    && event.payload.permissionId === prompt.payload.permissionId && event.payload.toolId === 'sub-tool-1'))
   const resolution = human.events.find((event) =>
     event.kind === 'tool.completed' && String(event.payload.label).startsWith('Denied (no answer)'))
   assert.ok(resolution, 'the pending card is closed out explicitly')

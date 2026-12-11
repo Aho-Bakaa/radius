@@ -589,6 +589,132 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
     XCTAssertEqual(target.spaceLayoutReuseCount, 2, "The completed collapsed layout is reusable")
   }
 
+  func testSwipeRevealsBothNeighborsAtTheLatestSidebarWidth() throws {
+    let f = try Fixture(); defer { f.close() }
+    let host = RadiusNativeSpacePageHost.forWindow(f.window)
+    XCTAssertTrue(f.shells[1].presentSpace(from: f.shells[0], direction: 1))
+    func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    let content = try XCTUnwrap(f.window.contentView)
+    func activeResizeHandle() throws -> RadiusNativeSidebarResizeHandle {
+      try XCTUnwrap(descendants(content).compactMap { $0 as? RadiusNativeSidebarResizeHandle }
+        .first { !$0.isHiddenOrHasHiddenAncestor })
+    }
+    let pages = descendants(host.surface).compactMap { $0 as? RadiusNativeSpacePageView }
+      .filter { $0.stationaryElements != nil }
+    let source = try XCTUnwrap(pages.first { $0.acceptsSpaceInput })
+    func mouse(_ type: NSEvent.EventType, x: CGFloat) throws -> NSEvent {
+      try XCTUnwrap(NSEvent.mouseEvent(with: type, location: .init(x: x, y: 100),
+        modifierFlags: [], timestamp: 0, windowNumber: f.window.windowNumber, context: nil,
+        eventNumber: 1, clickCount: 1, pressure: 1))
+    }
+
+    func resize(_ handle: RadiusNativeSidebarResizeHandle, to width: CGFloat) throws {
+      handle.mouseDown(with: try mouse(.leftMouseDown, x: handle.sidebarWidth))
+      handle.mouseDragged(with: try mouse(.leftMouseDragged, x: width))
+      handle.mouseUp(with: try mouse(.leftMouseUp, x: width))
+      XCTAssertEqual(handle.sidebarWidth, width)
+    }
+    func tabRowWidth(in page: RadiusNativeSpacePageView) throws -> CGFloat {
+      try XCTUnwrap(descendants(page).compactMap { $0 as? RadiusNativeTabRowView }.first).frame.width
+    }
+    func checkSwipe(translation: CGFloat) throws {
+      host.trackSwipe(from: source, spaces: f.states[1].spaces, translation: translation)
+      defer { host.cancelSwipe(from: source, animated: false) }
+      let visiblePages = pages.filter { !$0.isHidden }
+      XCTAssertEqual(visiblePages.count, 3)
+      let sourceRowWidth = try tabRowWidth(in: source)
+      for page in visiblePages {
+        XCTAssertEqual(page.bounds.width, source.bounds.width)
+        XCTAssertEqual(try tabRowWidth(in: page), sourceRowWidth)
+      }
+    }
+
+    let handle = try activeResizeHandle()
+    for width in [handle.maximumWidth, handle.minimumWidth, handle.maximumWidth - 10] {
+      try resize(handle, to: width)
+      XCTAssertTrue(pages.allSatisfy { $0.bounds.width == source.bounds.width },
+        "Finishing a resize prepares both neighbors before a gesture arrives")
+      try checkSwipe(translation: -120)
+      try checkSwipe(translation: 120)
+    }
+
+    // From an edge, only the next page is prepared on mouse-up. The page
+    // beyond it must still render at the right width when it becomes adjacent.
+    XCTAssertTrue(f.shells[0].presentSpace(from: f.shells[1], direction: -1))
+    let edgeHandle = try activeResizeHandle()
+    try resize(edgeHandle, to: edgeHandle.minimumWidth)
+    XCTAssertTrue(f.shells[1].presentSpace(from: f.shells[0], direction: 1))
+    XCTAssertEqual(pages.filter { $0.bounds.width != source.bounds.width }.count, 1)
+    try checkSwipe(translation: -120)
+
+    // A fullscreen neighbor skips resize preparation and joins the held swipe
+    // during its first layout after leaving fullscreen.
+    let neighbor = f.shells[2]
+    let neighborState = f.states[2]
+    func updateNeighbor(fullscreen: Bool, revision: Int) {
+      neighbor.update(state: .init(revision: revision, nativeRevision: revision,
+        nativeLayoutRevision: revision, shellId: neighborState.shellId, spaces: neighborState.spaces,
+        activeTabId: neighborState.activeTabId, sidebarWidth: neighborState.sidebarWidth,
+        contentFullscreen: fullscreen, tabs: neighborState.tabs), animated: false)
+    }
+    let neighborPage = try XCTUnwrap(pages.first { page in
+      descendants(page).compactMap { $0 as? RadiusNativeTabRowView }
+        .contains { $0.item.tabIds == [neighborState.activeTabId] }
+    })
+    updateNeighbor(fullscreen: true, revision: 2)
+    try resize(handle, to: handle.maximumWidth)
+    host.trackSwipe(from: source, spaces: f.states[1].spaces, translation: -120)
+    defer { host.cancelSwipe(from: source, animated: false) }
+    XCTAssertTrue(neighborPage.isHidden)
+    updateNeighbor(fullscreen: false, revision: 3)
+    XCTAssertFalse(neighborPage.isHidden)
+    XCTAssertEqual(neighborPage.bounds.width, source.bounds.width)
+    XCTAssertEqual(try tabRowWidth(in: neighborPage), try tabRowWidth(in: source))
+  }
+
+  func testSwipeIntoParkedSpaceShowsCommittedReorderOnFirstSample() throws {
+    let f = try Fixture(); defer { f.close() }
+    let host = RadiusNativeSpacePageHost.forWindow(f.window)
+    let first = RadiusNativeTab(tabId: 1, title: "First", active: true)
+    let second = RadiusNativeTab(tabId: 10, title: "Second")
+    let third = RadiusNativeTab(tabId: 11, title: "Third")
+    let original = RadiusNativeBrowserShellState(revision: 2, nativeRevision: 2,
+      nativeLayoutRevision: 2, shellId: f.states[0].shellId, spaces: f.states[0].spaces,
+      activeTabId: 1, sidebarWidth: 260, tabs: [first, second, third])
+    let reordered = RadiusNativeBrowserShellState(revision: 3, nativeRevision: 3,
+      nativeLayoutRevision: 3, shellId: original.shellId, spaces: original.spaces,
+      activeTabId: 1, sidebarWidth: 260, tabs: [third, first, second])
+    f.shells[0].update(state: original, animated: false)
+
+    func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    let source = try XCTUnwrap(descendants(host.surface).compactMap { $0 as? RadiusNativeSpacePageView }
+      .first { $0.acceptsSpaceInput })
+    let rows = descendants(source).compactMap { $0 as? RadiusNativeTabRowView }
+    func presentedOrder() -> [Int] {
+      rows.sorted { $0.frame.minY < $1.frame.minY }.flatMap { $0.item.tabIds }
+    }
+    XCTAssertEqual(presentedOrder(), [1, 10, 11])
+
+    XCTAssertTrue(f.shells[1].presentSpace(from: f.shells[0], direction: 1))
+    XCTAssertTrue(source.isHidden)
+    f.shells[0].debugSetReducedMotion(false)
+    // Native can deliver the committed order after the outgoing page has parked.
+    f.shells[0].update(state: reordered)
+    let neighbor = try XCTUnwrap(descendants(host.surface).compactMap { $0 as? RadiusNativeSpacePageView }
+      .first { $0.acceptsSpaceInput })
+    host.trackSwipe(from: neighbor, spaces: f.states[1].spaces, translation: 120)
+    XCTAssertFalse(source.isHidden)
+    XCTAssertEqual(presentedOrder(), [11, 1, 10])
+
+    let updatedDuringSwipe = RadiusNativeBrowserShellState(revision: 4, nativeRevision: 4,
+      nativeLayoutRevision: 4, shellId: original.shellId, spaces: original.spaces,
+      activeTabId: 1, sidebarWidth: 260, tabs: [third, second, first])
+    f.shells[0].update(state: updatedDuringSwipe)
+    XCTAssertEqual(presentedOrder(), [11, 10, 1], "A held swipe must reflect a newer commit")
+    XCTAssertTrue(f.shells[0].presentSpace(from: f.shells[1], direction: -1))
+    XCTAssertEqual(presentedOrder(), [11, 10, 1])
+  }
+
   func testWarmSpaceRetainsHiddenTabUpdatesAndInvalidatesChangedBounds() throws {
     let f = try Fixture(); defer { f.close() }
     let target = f.shells[1]

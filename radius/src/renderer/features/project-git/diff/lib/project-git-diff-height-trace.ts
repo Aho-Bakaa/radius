@@ -3,8 +3,9 @@
  * rendered (measured) row heights, with a per-row visual breakdown, so
  * estimate-vs-reality mismatches are attributable from a trace instead of
  * guesswork. Events go to the console AND, through the main process, to
- * /tmp/radius-project-git-height-trace.jsonl so they can be inspected without
- * touching DevTools. Always on in dev; packaged builds drop the file sink.
+ * radius-project-git-height-trace.jsonl (under /tmp, or the OS temp dir on
+ * Windows) so they can be inspected without touching DevTools. Always on in
+ * dev; packaged builds drop the file sink.
  *
  * This is diagnostic tooling, deliberately isolated from the panel: gate or
  * strip this module (its call sites are one-liners) before shipping.

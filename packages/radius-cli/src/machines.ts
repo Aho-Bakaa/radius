@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
 import { RadiusCliError } from './client.js'
@@ -272,6 +272,141 @@ export function amikaBinary(): string {
   return 'amika'
 }
 
+const AMIKA_TOKEN_FILE = 'principal-token'
+const AMIKA_TOKEN_META_FILE = 'principal-token.json'
+/** A token this close to expiring is not handed to a connection that takes seconds to open. */
+const AMIKA_TOKEN_MIN_REMAINING_MS = 60_000
+
+/** Where the Radius app leaves the short-lived Amika token it gets for the signed-in person. */
+export function amikaTokenDirectory(): string {
+  return join(radiusHome(), 'amika')
+}
+
+export type RadiusAmikaToken =
+  /** Radius has never signed this Mac in to Amika: Amika's own sign-in is used. */
+  | { state: 'none' }
+  /** Radius signs in to Amika here, but its token has run out: the app refreshes it. */
+  | { state: 'expired' }
+  | { path: string; state: 'ready' }
+
+/**
+ * The Amika token Radius holds for the person signed in to it, so reaching
+ * their other Macs needs no Amika account and no `amika auth login`.
+ *
+ * The app writes two files, readable by this user only: the token on its own,
+ * and beside it when it expires. A token file anyone else could have written
+ * or can read is never used. An `AMIKA_API_KEY` already in the environment
+ * wins: that is a person using their own Amika account.
+ */
+export function radiusAmikaToken(now: number = Date.now()): RadiusAmikaToken {
+  if (process.env.AMIKA_API_KEY?.trim()) return { state: 'none' }
+  const directory = amikaTokenDirectory()
+  const path = join(directory, AMIKA_TOKEN_FILE)
+  const expiresAt = radiusAmikaTokenExpiry()
+  if (expiresAt === null) return { state: 'none' }
+  if (expiresAt - now < AMIKA_TOKEN_MIN_REMAINING_MS) return { state: 'expired' }
+  try {
+    const stat = statSync(path)
+    const mine = typeof process.getuid !== 'function' || stat.uid === process.getuid()
+    if (!stat.isFile() || !mine || (stat.mode & 0o077) !== 0) return { state: 'none' }
+    return { path, state: 'ready' }
+  } catch {
+    return { state: 'none' }
+  }
+}
+
+/** When the token Radius holds runs out (epoch ms), or null when it holds none. */
+export function radiusAmikaTokenExpiry(): number | null {
+  try {
+    const meta = JSON.parse(readFileSync(join(amikaTokenDirectory(), AMIKA_TOKEN_META_FILE), 'utf8')) as { expiresAt?: unknown }
+    return typeof meta.expiresAt === 'number' && Number.isFinite(meta.expiresAt) ? meta.expiresAt : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whose token is saved: an opaque label the app chose for the signed-in
+ * account, so a token is never used for a different account. Null when no
+ * token is saved or it carries no label.
+ */
+export function radiusAmikaTokenOwner(): string | null {
+  try {
+    const meta = JSON.parse(readFileSync(join(amikaTokenDirectory(), AMIKA_TOKEN_META_FILE), 'utf8')) as { owner?: unknown }
+    return typeof meta.owner === 'string' && meta.owner ? meta.owner : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Saves the token the Radius app was given, readable by this user only. The
+ * expiry is written last, so a reader never pairs a new expiry with an old token.
+ */
+export function saveRadiusAmikaToken(token: { expiresAt: number; owner?: string; token: string }): void {
+  const directory = amikaTokenDirectory()
+  mkdirSync(directory, { mode: 0o700, recursive: true })
+  chmodSync(directory, 0o700)
+  for (const [name, contents] of [
+    [AMIKA_TOKEN_FILE, token.token],
+    [AMIKA_TOKEN_META_FILE, `${JSON.stringify({ version: 1, expiresAt: token.expiresAt, ...(token.owner ? { owner: token.owner } : {}) })}\n`],
+  ] as const) {
+    const temporary = join(directory, `.${name}.${process.pid}.tmp`)
+    writeFileSync(temporary, contents, { mode: 0o600 })
+    renameSync(temporary, join(directory, name))
+  }
+}
+
+/** Forgets the token, as on sign-out. Amika's own sign-in is used again. */
+export function clearRadiusAmikaToken(): void {
+  for (const name of [AMIKA_TOKEN_META_FILE, AMIKA_TOKEN_FILE]) {
+    rmSync(join(amikaTokenDirectory(), name), { force: true })
+  }
+}
+
+/**
+ * Reads the token inside the child shell and hands it to Amika's CLI in its
+ * environment only: never on a command line, where other processes could read
+ * it, and never in the environment of anything else this process starts.
+ */
+const AMIKA_WITH_TOKEN_SCRIPT = [
+  'token_file=$1; amika=$2; shift 2;',
+  'command -v "$amika" >/dev/null 2>&1 || { echo "cannot run $amika: not found" >&2; exit 255; };',
+  'AMIKA_API_KEY=$(cat "$token_file") exec "$amika" "$@"',
+].join(' ')
+
+/** The program and arguments that run Amika's CLI as the person signed in to Radius, when Radius holds a token. */
+function amikaInvocation(args: readonly string[]): { args: string[]; program: string } {
+  const token = radiusAmikaToken()
+  if (token.state !== 'ready') return { args: [...args], program: amikaBinary() }
+  return {
+    args: ['-c', AMIKA_WITH_TOKEN_SCRIPT, 'radius-amika', token.path, amikaBinary(), ...args],
+    program: '/bin/sh',
+  }
+}
+
+/**
+ * Runs Amika's CLI and waits for it, with the token Radius holds in its
+ * environment only: no shell, and nothing else this process starts sees it.
+ */
+function runAmikaSync(args: readonly string[], stderr: 'pipe' | 'ignore'): ReturnType<typeof spawnSync> & { stdout: string; stderr: string } {
+  const token = radiusAmikaToken()
+  let env: NodeJS.ProcessEnv | undefined
+  if (token.state === 'ready') {
+    try {
+      env = { ...process.env, AMIKA_API_KEY: readFileSync(token.path, 'utf8').trim() }
+    } catch {
+      env = undefined
+    }
+  }
+  return spawnSync(amikaBinary(), [...args], {
+    encoding: 'utf8',
+    ...(env ? { env } : {}),
+    stdio: ['ignore', 'pipe', stderr],
+    timeout: 20_000,
+  }) as ReturnType<typeof spawnSync> & { stdout: string; stderr: string }
+}
+
 /** True when a shared connection to this target is already up. */
 function sharedConnectionAlive(target: string): boolean {
   return spawnSync(sshBinary(), ['-S', controlPath(target), '-O', 'check', 'radius-shared'], { stdio: 'ignore' }).status === 0
@@ -301,7 +436,7 @@ function batchConnection(target: string, options: { fresh?: boolean } = {}): Con
     }
   }
   return {
-    args: [
+    ...amikaInvocation([
       'rig', 'ssh', '-T',
       '-S', control,
       '-o', 'ControlMaster=auto',
@@ -312,8 +447,7 @@ function batchConnection(target: string, options: { fresh?: boolean } = {}): Con
       '-o', 'ServerAliveInterval=15',
       '-o', 'ServerAliveCountMax=4',
       rig,
-    ],
-    program: amikaBinary(),
+    ]),
     shared: false,
   }
 }
@@ -481,6 +615,13 @@ export function classifySshFailure(target: string, result: Pick<SshResult, 'stat
     // Only Amika's own wording: the command that ran there may fail with its
     // own "not signed in" (a model provider, say), and that is not ours to relabel.
     if (/amika auth login/u.test(stderr)) {
+      // Where Radius signs in to Amika itself there is nothing to type: the app renews the token.
+      if (radiusAmikaToken().state !== 'none') {
+        return new MachineError('needs_login', 'Radius needs to renew its access to your other Macs', {
+          hint: 'Open Radius on this Mac and check that you are signed in, then try again.',
+          target,
+        })
+      }
       return new MachineError('needs_login', 'Amika needs you to sign in again on this Mac', {
         command: 'amika auth login',
         target,
@@ -1017,18 +1158,14 @@ function text(value: unknown): string | null {
 
 /** Rigs your Amika account can reach, for pickers. Never throws: says why not instead. */
 export function listAmikaRigs(): AmikaRigListing {
-  const result = spawnSync(amikaBinary(), ['rig', 'list', '-o', 'json'], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: 20_000,
-  })
+  const result = runAmikaSync(['rig', 'list', '-o', 'json'], 'pipe')
   if (result.error) {
     return { available: false, reason: 'The Amika CLI is not installed on this Mac.' }
   }
   if (result.status !== 0) {
     const failure = classifySshFailure(`${AMIKA_PREFIX}rig`, { status: 255, stderr: result.stderr ?? '', timedOut: false })
     return failure.kind === 'needs_login'
-      ? { available: false, command: 'amika auth login', reason: failure.message }
+      ? { available: false, ...(typeof failure.details?.command === 'string' ? { command: failure.details.command } : {}), reason: failure.message }
       : { available: false, reason: lastLine(result.stderr ?? '') || 'Amika did not answer.' }
   }
   let parsed: unknown
@@ -1046,11 +1183,7 @@ export function listAmikaRigs(): AmikaRigListing {
   // A rig names its host only by id; the hostname a person recognises is on the host list.
   const hostnames = new Map<string, string>()
   if (entries.some((entry) => text((entry as Record<string, unknown> | null)?.host_id))) {
-    const hosts = spawnSync(amikaBinary(), ['host', 'list', '-o', 'json'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 20_000,
-    })
+    const hosts = runAmikaSync(['host', 'list', '-o', 'json'], 'ignore')
     try {
       for (const host of JSON.parse(hosts.stdout) as Array<Record<string, unknown>>) {
         const id = text(host.id)

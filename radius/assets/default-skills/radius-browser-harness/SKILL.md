@@ -110,7 +110,7 @@ The messages you send before tool calls should describe what is immediately abou
 - Open the new tab with `radius tab open "$url" --group "$group_id" --background`. Existing normal and pinned groups are reused as-is; the new tab must not take focus.
 - If later browser interaction is needed, call `browser_claim_tab` with the returned `tab_...` id. Claiming the tab selects it for browser tools without focusing it.
 - Browser-use agents cannot foreground tabs. Never call `radius tab focus`, `radius window focus`, or any equivalent foreground/presentation command.
-- If authentication or another user interaction is required, leave the tab backgrounded, release it, and report the tab title and id so the user can choose when to open it.
+- If sign-in or another step requires user interaction in a background tab you opened, leave the tab backgrounded, release it, give the user the tab title, and ask them to open it and complete the required step there.
 - Do not call `radius tab split`, `radius tab separate`, or any tab-moving command unless the user explicitly requests that layout change.
 - Do not rename, regroup, or move an existing group when it is already available. Navigating, claiming, or acting on an existing user tab must preserve its current tab and group layout.
 - Use browser.tabs.claim({ targetId }) (or { tabId } / { url } when there is no targetId) only for existing user tabs or popups you did not just open.

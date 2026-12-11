@@ -272,7 +272,10 @@ export function ChatSurfaceLayout({
       style={surfaceStyle}
     >
       <div className={contentFrameClassName} style={contentFrameStyle}>
-        <div className={transcriptOverlay && !isFullscreen ? `relative ${messagesFrameClassName}` : messagesFrameClassName}>
+        <div
+          data-chat-transcript-frame=""
+          className={transcriptOverlay && !isFullscreen ? `relative ${messagesFrameClassName}` : messagesFrameClassName}
+        >
           {messagesContent}
           {transcriptOverlay && !isFullscreen ? (
             <div className="pointer-events-none absolute inset-0 z-30">{transcriptOverlay}</div>

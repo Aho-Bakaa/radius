@@ -75,6 +75,21 @@ describe('canonical Radius agent events', () => {
     expect(findToolItem(replay.agentItems, 'mcp-permission')).toMatchObject({ status, label })
   })
 
+  it.each(['completed', 'failed', 'cancelled'] as const)('clears an unanswered approval when a replayed turn is %s', (status) => {
+    const toolId = 'unanswered-edit'
+    const request = { permissionId: 'unanswered', requestId: 'request', provider: 'claude-code', summary: 'Edit the file?' }
+    const reducer = new RadiusAgentEventReducer()
+    const pending = reducer.apply([event(1, 'permission.requested', {
+      permissionId: request.permissionId, toolId, toolName: 'Edit', request,
+    })])
+    expect(findToolItem(pending.agentItems, toolId)?.permissionRequest).toEqual(request)
+
+    const ended = reducer.apply([{ ...event(2, 'turn.completed'), status }])
+    const item = findToolItem(ended.agentItems, toolId)
+    expect(item?.status).toBe('cancelled')
+    expect(item?.permissionRequest).toBeUndefined()
+  })
+
   it('keeps an approved Claude MCP call running until its real result arrives', () => {
     const toolId = 'claude-tool-use-1'
     const toolName = 'mcp__fixture__search_notes'

@@ -47,6 +47,7 @@ import {
   type RadiusAutomationAccess,
 } from './automation-access-policy'
 import { executeChatCommand, isMainChatCommand, type ChatAutomationHost } from './chat-automation'
+import { appMachines } from './machines-automation'
 import { executeOutsideBrowserCommand, isOutsideBrowserCommand } from './outside-browser-automation'
 import { closeAllOutsideBrowserSessions, closeOutsideBrowserSessionsForSocket, type OutsideBrowserHost } from './outside-browser-sessions'
 import {
@@ -226,6 +227,7 @@ async function executeCommand(
         windows: browserWindows().map(serializeWindow),
       }
     }
+    if (command.verb === 'machines') return await appMachines()
     throw Object.assign(new Error(`Unsupported app command: ${command.verb}`), { code: 'CAPABILITY_UNAVAILABLE' })
   }
 

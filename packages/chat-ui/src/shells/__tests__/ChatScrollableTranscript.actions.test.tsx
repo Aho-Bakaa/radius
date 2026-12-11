@@ -658,6 +658,49 @@ describe('ChatScrollableTranscript assistant actions', () => {
   let container: HTMLDivElement
   let root: Root
 
+  it('keeps the latest reply visible when the composer resizes the viewport', async () => {
+    let viewportHeight = 400
+    let notifyViewportResize: (() => void) | undefined
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(element: HTMLElement) {
+        if (element.dataset.streamingStylePart === 'chat-scroll-container') {
+          notifyViewportResize = () => this.callback([], this as unknown as ResizeObserver)
+        }
+      }
+      disconnect() {}
+    })
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => viewportHeight)
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1200)
+
+    await act(async () => root.render(
+      <ChatScrollableTranscript
+        userMessageEntries={[userEntry('user', 0, 1)]}
+        agentRunEntries={[assistantRun('run', 0)]}
+        renderUserMessage={(entry) => <div>{entry.text}</div>}
+        renderAgentItem={(item) => item.kind === 'assistant' ? <p>{item.text}</p> : null}
+        visualStyle="inline-start"
+        scrollToBottomOnMount
+      />,
+    ))
+    const scroll = container.querySelector<HTMLElement>('[data-streaming-style-part="chat-scroll-container"]')!
+    // jsdom does not clamp oversized scrollTop writes as a browser does.
+    const scrollTop = vi.spyOn(scroll, 'scrollTop', 'set')
+    expect(notifyViewportResize).toBeDefined()
+
+    viewportHeight = 240
+    notifyViewportResize?.()
+    expect(scrollTop).toHaveBeenCalledOnce()
+
+    scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }))
+    scroll.scrollTop = 500
+    scroll.dispatchEvent(new Event('scroll'))
+    scrollTop.mockClear()
+    viewportHeight = 400
+    notifyViewportResize?.()
+    expect(scrollTop).not.toHaveBeenCalled()
+  })
+
   it.each(['Which format?', ''])('keeps the question chip accessible outside collapsed work (text: %s)', async (text) => {
     const run = assistantRun('question-run', 0)
     const question = { ...run.items[0], kind: 'assistant' as const, key: 'question', runId: run.runId,

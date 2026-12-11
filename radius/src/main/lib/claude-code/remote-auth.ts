@@ -31,7 +31,8 @@ const PORTABLE_AUTH_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'C
 
 export interface RemoteClaudeAuth {
   env: Record<string, string>
-  source: 'session-environment' | 'cloud-egress-proxy' | 'stored-token' | 'lent-login'
+  /** `host-login`: nothing is handed over; the other Mac's own Claude Code login is used. */
+  source: 'session-environment' | 'cloud-egress-proxy' | 'stored-token' | 'lent-login' | 'host-login'
 }
 
 export interface RemoteAuthDependencies {
@@ -180,4 +181,18 @@ export async function resolveRemoteClaudeAuth(
 }
 
 export const REMOTE_AUTH_MISSING_MESSAGE =
-  'Claude Code has no sign-in to use on another Mac. Tell the person to open Radius Settings, AI, Other Macs and choose Sign In.'
+  'Claude Code has no sign-in to use on another Mac. Tell the person to open Radius Settings, AI, Other Macs and choose Sign In, or to sign in to Claude Code on that Mac.'
+
+/**
+ * Runs on the other Mac: whether Radius's Claude Code there is signed in on
+ * its own (`claude auth status`). Prints `signed-in` when it is. Reads no
+ * credential and prints none.
+ */
+export const HOST_LOGIN_CHECK_SCRIPT = [
+  'version=$1; relative=$2;',
+  'case "$(uname -m)" in arm64) arch=arm64 ;; x86_64) arch=x64 ;; *) arch=$(uname -m) ;; esac;',
+  'claude="${RADIUS_AGENT_RUNTIME_ROOT:-$HOME/.radius/agent-runtimes}/claude-code/$version/darwin-$arch/$relative";',
+  '[ -x "$claude" ] || exit 127;',
+  'unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR;',
+  '"$claude" auth status --json 2>/dev/null | grep -Eq \'"loggedIn"[[:space:]]*:[[:space:]]*true\' && echo signed-in',
+].join(' ')

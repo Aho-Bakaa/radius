@@ -225,12 +225,8 @@ function getWorkspaceRootPath(filePath: string, workspacePath?: string | null): 
   return getParentPath(filePath)
 }
 
-function shouldOpenFileTreeForPayload(payload: FileViewerPageUrlPayload): boolean {
-  return Boolean(payload.workspacePath?.trim())
-}
-
 function fileTreeScrollRequestKeyForPayload(payload: FileViewerPageUrlPayload): string | null {
-  return shouldOpenFileTreeForPayload(payload) ? normalizeAbsolutePath(payload.filePath) : null
+  return payload.workspacePath?.trim() ? normalizeAbsolutePath(payload.filePath) : null
 }
 
 function clampNumber(value: number, min: number, max: number): number {
@@ -752,7 +748,7 @@ export function FileViewerPanel({ payload }: FileViewerPanelProps) {
     else codeVirtualizer.cleanUp()
   }, [codeVirtualizer])
   const [contentGridWidthPx, setContentGridWidthPx] = React.useState(0)
-  const [fileTreeOpen, setFileTreeOpen] = React.useState(() => shouldOpenFileTreeForPayload(payload))
+  const [fileTreeOpen, setFileTreeOpen] = React.useState(false)
   const [selectedFileTreeScrollRequestKey, setSelectedFileTreeScrollRequestKey] = React.useState(() => fileTreeScrollRequestKeyForPayload(payload))
   const [fileTreeWidthPx, setFileTreeWidthPx] = React.useState(DEFAULT_FILE_VIEWER_FILE_TREE_WIDTH_PX)
   const [isFileTreeResizeHandleHovered, setIsFileTreeResizeHandleHovered] = React.useState(false)
@@ -966,9 +962,7 @@ export function FileViewerPanel({ payload }: FileViewerPanelProps) {
       if (!navigation.accepted) return
       setActivePayload(nextPayload)
       if (sameFile && hasMarkdownDraft) void loadFile()
-      const shouldOpenFileTree = shouldOpenFileTreeForPayload(nextPayload)
       setSelectedFileTreeScrollRequestKey(fileTreeScrollRequestKeyForPayload(nextPayload))
-      if (shouldOpenFileTree) setFileTreeOpen(true)
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)

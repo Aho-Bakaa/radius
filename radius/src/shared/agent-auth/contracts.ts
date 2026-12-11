@@ -43,6 +43,11 @@ export type BrowserShellAgentHarnessConnectRequest = {
    * it holds a message.
    */
   mode?: 'sign-in' | 'check'
+  /**
+   * The chat's project folder, for `check`: a project on another Mac runs its
+   * chats there, so this Mac's own sign-in does not hold them.
+   */
+  projectPath?: string
 }
 
 export type BrowserShellAgentHarnessConnectResponse =

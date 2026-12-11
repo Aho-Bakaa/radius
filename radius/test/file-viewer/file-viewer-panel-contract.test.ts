@@ -26,19 +26,23 @@ const REGISTER_SCHEME_SOURCE = readFileSync(
   'utf8',
 )
 
-test('file viewer opens and scrolls the file tree for workspace file links', () => {
-  assert.match(FILE_VIEWER_PANEL_SOURCE, /function shouldOpenFileTreeForPayload/)
-  assert.match(FILE_VIEWER_PANEL_SOURCE, /Boolean\(payload\.workspacePath\?\.trim\(\)\)/)
+test('file viewer keeps the file tree closed until the toolbar toggle is used', () => {
   assert.match(
     FILE_VIEWER_PANEL_SOURCE,
-    /const \[fileTreeOpen, setFileTreeOpen\] = React\.useState\(\(\) => shouldOpenFileTreeForPayload\(payload\)\)/,
+    /const \[fileTreeOpen, setFileTreeOpen\] = React\.useState\(false\)/,
   )
+  assert.match(FILE_VIEWER_PANEL_SOURCE, /onClick=\{toggleFileTree\}/)
+  assert.deepEqual(FILE_VIEWER_PANEL_SOURCE.match(/\bsetFileTreeOpen\([^\n]*/g), [
+    'setFileTreeOpen((current) => !current)',
+  ])
+})
+
+test('the file tree can reveal the active workspace file when it is open', () => {
   assert.match(
     FILE_VIEWER_PANEL_SOURCE,
     /const \[selectedFileTreeScrollRequestKey, setSelectedFileTreeScrollRequestKey\] = React\.useState\(\(\) => fileTreeScrollRequestKeyForPayload\(payload\)\)/,
   )
   assert.match(FILE_VIEWER_PANEL_SOURCE, /setSelectedFileTreeScrollRequestKey\(fileTreeScrollRequestKeyForPayload\(nextPayload\)\)/)
-  assert.match(FILE_VIEWER_PANEL_SOURCE, /if \(shouldOpenFileTree\) setFileTreeOpen\(true\)/)
   assert.match(FILE_VIEWER_PANEL_SOURCE, /collapseDirectoriesByDefault/)
   assert.match(
     FILE_VIEWER_PANEL_SOURCE,

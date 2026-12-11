@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "source": "https://github.com/gofixpoint/amika/releases/download",
+  "license": "Apache-2.0",
+  "cli": {
+    "version": "0.29.1",
+    "tag": "amika@v0.29.1",
+    "platforms": {
+      "darwin-arm64": { "archive": "amika_0.29.1_darwin_arm64.tar.gz", "sha256": "ecdb78e1e9ba5c7c9ebaa2b70ac28a5e4bc56d77cc46498c47e45f5a8b85792b", "executable": "amika_0.29.1_darwin_arm64/amika" },
+      "darwin-x64": { "archive": "amika_0.29.1_darwin_amd64.tar.gz", "sha256": "fb48e901c75934166edbac5a08467f9add79ac0ea660ff248c19a7a5dd150f5e", "executable": "amika_0.29.1_darwin_amd64/amika" }
+    }
+  },
+  "amikad": {
+    "version": "0.5.0",
+    "tag": "amikad@v0.5.0",
+    "platforms": {
+      "darwin-arm64": { "archive": "amikad_0.5.0_darwin_arm64.tar.gz", "sha256": "153ce160ba303f5041f3913650ab1db074ea16c576506f3ee4f003f9d2c22745", "executable": "amikad_0.5.0_darwin_arm64/amikad" },
+      "darwin-x64": { "archive": "amikad_0.5.0_darwin_amd64.tar.gz", "sha256": "589e793aefd67eaa5111a75c59c36490bc5bd0e27deded17373fbf62363fc4bd", "executable": "amikad_0.5.0_darwin_amd64/amikad" }
+    }
+  },
+  "hostd": {
+    "version": "0.9.1",
+    "tag": "amika-hostd@v0.9.1",
+    "archive": "amika-hostd_0.9.1.tar.gz",
+    "sha256": "8982152d848bdb5ed3ca760d997691144f601be8b39e6c195c9c479ef889d9cc",
+    "root": "amika-hostd_0.9.1",
+    "entry": "amika-hostd.mjs"
+  }
+}

@@ -1127,6 +1127,7 @@ import { registerTooltipHandlers } from '@main/features/tooltip/tooltip'
 import { registerTranslationHandlers } from '@main/features/translation/translation-offers'
 import { registerBrowserHarnessFeature } from '@main/features/browser-harness/register-browser-harness-feature'
 import { registerCloudVmHandlers, warmCloudVmRuntime, stopCloudVmRuntime } from '@main/features/cloud-agents/lazy-cloud-vm-runtime'
+import { amikaAccountChanged, startAmikaAccess, stopAmikaAccess } from '@main/features/cloud-agents/amika-access'
 import { browserSessions } from '@main/features/browser-harness/session/index'
 import { closeNativeBrowserSurfaceForWindow } from '@main/features/browser-surfaces/native-surface-coordinator'
 import { cleanupTabSwitcherSessionsForWindow, registerTabSwitcherHandlers } from '@main/features/tabs/tab-switcher'
@@ -5527,6 +5528,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
       })
       setImmediate(() => { if (!appQuitRequested) browserSync.start() })
       setImmediate(() => { if (!appQuitRequested) void warmCloudVmRuntime() })
+      setImmediate(() => { if (!appQuitRequested) startAmikaAccess() })
       if (!historyImportsStarted) {
         historyImportsStarted = true
         setImmediate(() => {
@@ -8421,6 +8423,7 @@ app.whenReady().then(async () => {
     openAuthWindow: openWorkOSAuthPagePopup,
     onChanged: () => {
       browserSync.accountChanged()
+      amikaAccountChanged()
       for (const runtime of browserWindowRuntimes.values()) void runtime.refreshAuthorization()
       workOSAuthDebug('main:on-changed:start', {
         startupNativeNuxInProgress,
@@ -8793,6 +8796,7 @@ app.whenReady().then(async () => {
   registerBrowserHarnessFeature((request) => chatTurnService.cancelTurn(request))
   registerCloudVmHandlers()
   app.once('will-quit', stopCloudVmRuntime)
+  app.once('will-quit', stopAmikaAccess)
   startupDebug('main:feature-ipc-registered')
   installContentFetchIpcBridge()
   // Current attached-page reads use the separate memory-only tab cache. The

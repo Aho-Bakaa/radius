@@ -27,6 +27,28 @@ export declare function listRemoteMachines(): RemoteMachine[]
 /** How to run one command line on a target (ssh, or Amika for `amika:<rig>`), never asking a question. */
 export declare function remoteCommandFor(target: string): RemoteCommand
 
+/** True for a target that is reached through Amika (`amika:<rig>`). */
+export declare function isAmikaTarget(target: string): boolean
+
+/**
+ * The short-lived Amika token the Radius app holds for the person signed in to
+ * it. While one is saved, Amika's CLI runs as that person: no Amika account
+ * and no `amika auth login`. Saved readable by this user only.
+ */
+export declare function saveRadiusAmikaToken(token: { expiresAt: number; owner?: string; token: string }): void
+/** An opaque label for the account the saved token belongs to, or null. */
+export declare function radiusAmikaTokenOwner(): string | null
+/** When the saved token runs out (epoch ms), or null when none is saved. */
+export declare function radiusAmikaTokenExpiry(): number | null
+/** Forgets the token, as on sign-out. Amika's own sign-in is used again. */
+export declare function clearRadiusAmikaToken(): void
+/** Amika's CLI as Radius runs it: its own bundled copy when there is one, else the one on PATH. */
+export declare function amikaBinary(): string
+/** The folder under Radius's home where the app keeps what it holds for Amika. */
+export declare function amikaTokenDirectory(): string
+/** The token Radius holds for the signed-in person: none, expired, or the path of a usable one. */
+export declare function radiusAmikaToken(now?: number): { state: 'none' } | { state: 'expired' } | { path: string; state: 'ready' }
+
 export interface SshHost {
   /** The name in the ssh config: what is handed to ssh. */
   alias: string

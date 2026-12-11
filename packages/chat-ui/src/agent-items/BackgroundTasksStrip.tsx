@@ -1,6 +1,5 @@
 import * as React from 'react'
-import { ChevronRight, CircleStop, SquareTerminal } from 'lucide-react'
-import { Claude } from '@lobehub/icons'
+import { Menu } from '@base-ui/react/menu'
 
 export type BackgroundTaskStopStatus = 'stopped' | 'completed' | 'failed' | 'unreachable' | 'timeout'
 
@@ -8,7 +7,6 @@ export interface BackgroundTaskStripEntry {
   key: string
   taskId: string
   label: string
-  detail?: string
   isSubagent: boolean
 }
 
@@ -22,37 +20,18 @@ export type BackgroundTaskStopHandler = (
  * liveness. This keeps restarts and lost sessions from presenting stale tool
  * history as work that is still running.
  *
- * Styling is the retired MemoryCitationsView recipe verbatim, different text:
- * a muted 12px summary chip, and expanded rows that are transparent at rest —
- * no border, no fill, no icons — with only a rounded hover wash and the
- * heading/subheading hierarchy (description + dim state / muted command).
+ * The summary pill expands around the task list. Hover previews the list,
+ * while activating the button keeps it open for keyboard and touch use.
  *
- * The icon slot carries the stop affordance: a terminal glyph (Claude mark
- * for subagents) at rest, swapping to a stop glyph on row hover — a visible,
- * discoverable click target where the earlier suffix-swap was invisible until
- * hovered. Clicking shows "stopping…" and, once the host confirms the
- * registry reached a terminal state, the next live snapshot removes the row.
- * 'unreachable' and 'timeout' settle to "couldn't stop" — a task whose session
- * died since launch can't be reached, and a sent-but-unconfirmed stop must not
- * pretend the task is gone. Those rows remain retryable while still live.
+ * Command rows offer a Stop action through their menu. The live registry
+ * removes a row once the command has reached a terminal state.
  *
  * State-driven disclosure matches the surviving chat-ui disclosures
  * (WorkedActivityDisclosure, MemoryReadDisclosure), which are buttons with
  * React state rather than native <details>.
  */
 
-const summaryClassName = [
-  'pointer-events-auto inline-flex cursor-pointer cursor-interaction list-none items-center gap-1.5 rounded-md px-1 py-0.5',
-  'marker:hidden hover:bg-[var(--browser-chrome-hover-bg)]',
-  '[&::-webkit-details-marker]:hidden',
-].join(' ')
-
-// cursor-default: the rows are informational, not selectable text — the
-// I-beam reads as an affordance the row doesn't have.
-const rowClassName = [
-  'group/task-row pointer-events-auto block w-full cursor-default rounded-md px-2 py-1.5 text-left',
-  'hover:bg-[var(--browser-chrome-hover-bg)]',
-].join(' ')
+const rowClassName = 'block h-8 w-full truncate rounded-xl px-1 py-1.5 text-center leading-5'
 
 /** The normalizer's row label repeats the state the suffix carries; show the bare description. */
 function taskDescription(label: string): string {
@@ -73,50 +52,6 @@ const STOP_STATE_SUFFIX: Record<RowStopState, string> = {
   'stop-failed': 'couldn’t stop',
 }
 
-function StateSuffix({ state }: { state: RowStopState | undefined }) {
-  return (
-    <span className="shrink-0 text-(--theme-fg-disabled)">
-      {state ? STOP_STATE_SUFFIX[state] : 'running'}
-    </span>
-  )
-}
-
-/**
- * The row's leading glyph: terminal (Claude mark for subagents) at rest; for
- * a stoppable row it is a button whose glyph swaps to a stop mark on row
- * hover.
- */
-function TaskIcon({
-  task,
-  state,
-  onStop,
-}: {
-  task: BackgroundTaskStripEntry
-  state: RowStopState | undefined
-  onStop?: (task: { taskId: string; label: string }) => void
-}) {
-  const restGlyph = task.isSubagent
-    ? <Claude size={14} className="size-3.5 text-current opacity-75" />
-    : <SquareTerminal className="size-3.5 text-current opacity-75" strokeWidth={1.5} />
-  const taskId = task.taskId
-  const stoppable = (!state || state === 'stop-failed') && onStop
-  if (!stoppable) {
-    return <span className="mt-px flex size-3.5 shrink-0 items-center justify-center">{restGlyph}</span>
-  }
-  return (
-    <button
-      type="button"
-      aria-label={`Stop: ${taskDescription(task.label)}`}
-      title="Stop this background command"
-      className="mt-px flex size-3.5 shrink-0 cursor-pointer cursor-interaction items-center justify-center text-current hover:text-(--theme-fg-primary) focus-visible:outline-none"
-      onClick={() => onStop({ taskId, label: task.label })}
-    >
-      <span className="group-hover/task-row:hidden">{restGlyph}</span>
-      <CircleStop className="hidden size-3.5 group-hover/task-row:block" strokeWidth={1.5} />
-    </button>
-  )
-}
-
 export function BackgroundTasksStrip({
   tasks,
   onStopTask,
@@ -124,7 +59,24 @@ export function BackgroundTasksStrip({
   tasks: readonly BackgroundTaskStripEntry[]
   onStopTask?: BackgroundTaskStopHandler
 }) {
-  const [open, setOpen] = React.useState(false)
+  const [disclosure, setDisclosure] = React.useState<'closed' | 'hover' | 'open'>('closed')
+  const open = disclosure !== 'closed'
+  const panelRef = React.useRef<HTMLDivElement>(null)
+  const summaryRef = React.useRef<HTMLButtonElement>(null)
+
+  React.useEffect(() => {
+    if (disclosure !== 'open') return
+
+    const closeOnOutsidePress = (event: PointerEvent) => {
+      const target = event.target
+      if (target instanceof Element && !panelRef.current?.contains(target)
+        && !target.closest('[data-background-task-menu]')) {
+        setDisclosure('closed')
+      }
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePress)
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePress)
+  }, [disclosure])
   const [stopStates, setStopStates] = React.useState<Record<string, RowStopState>>({})
 
   const setStopState = React.useCallback((taskId: string, state: RowStopState) => {
@@ -158,51 +110,103 @@ export function BackgroundTasksStrip({
   const runningCount = tasks.filter((task) => !isSettledStopState(stateFor(task))).length
   if (tasks.length === 0) return null
   const noun = tasks.every((task) => !task.isSubagent) ? 'command' : 'task'
-  const summary = runningCount > 0
-    ? `Claude Code · ${runningCount} background ${noun}${runningCount === 1 ? '' : 's'} running`
-    : `Claude Code · ${tasks.length} background ${noun}${tasks.length === 1 ? '' : 's'} stopped`
+  const count = runningCount || tasks.length
+  const summary = `${count} background ${noun}${count === 1 ? '' : 's'}`
+  const status = runningCount > 0 ? 'running' : 'stopped'
+  const listHeight = `min(15rem, 35dvh, calc(${tasks.length} * 2rem + 0.5rem))`
 
-  return (
-    <div data-background-tasks-strip="" className="pointer-events-none group text-xs text-(--theme-fg-muted)">
+  const panel = (
+    <div
+      ref={panelRef}
+      data-background-tasks-strip=""
+      className={[
+        'pointer-events-auto absolute bottom-0 left-1/2 z-10 max-w-full -translate-x-1/2 overflow-hidden border border-[var(--chat-input-border)] bg-[var(--chat-input-bg)] text-[13px] font-medium text-(--theme-fg-muted) has-[>button:focus-visible]:outline-2 has-[>button:focus-visible]:outline-[var(--chat-input-send-bg)]',
+        '[interpolate-size:allow-keywords] transition-[width,border-radius] duration-[var(--interaction-duration,80ms)] ease-out motion-reduce:transition-none',
+        open ? 'w-72 rounded-2xl' : 'w-fit rounded-full',
+      ].join(' ')}
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse') {
+          setDisclosure((current) => current === 'closed' ? 'hover' : current)
+        }
+      }}
+      onPointerLeave={(event) => {
+        const focusInList = event.currentTarget.contains(document.activeElement)
+          && document.activeElement !== summaryRef.current
+        setDisclosure((current) => current === 'hover' ? (focusInList ? 'open' : 'closed') : current)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !open || !event.currentTarget.contains(event.target as Node)) return
+        event.stopPropagation()
+        setDisclosure('closed')
+        summaryRef.current?.focus()
+      }}
+    >
       <button
+        ref={summaryRef}
         type="button"
         aria-expanded={open}
-        className={summaryClassName}
-        onClick={() => setOpen((prev) => !prev)}
+        aria-label={`Claude Code · ${summary} ${status}`}
+        className={[
+          'flex w-full cursor-pointer cursor-interaction items-center justify-center overflow-hidden rounded-[inherit] px-2.5 text-center',
+          'transition-[height,opacity] duration-[var(--interaction-duration,80ms)] ease-out motion-reduce:transition-none',
+          open ? 'h-0 opacity-0' : 'h-8 opacity-100',
+        ].join(' ')}
+        onClick={() => setDisclosure((current) => current === 'open' ? 'closed' : 'open')}
       >
-        <ChevronRight className={`size-3 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`} />
-        <span>{summary}</span>
+        <span>{runningCount > 0 ? summary : `${summary} stopped`}</span>
       </button>
-      {open ? (
-        <ol className="mt-2 flex flex-col gap-1">
-          {tasks.map((task) => (
-            <li key={task.key} data-background-tasks-strip-row="">
-              <div className={rowClassName}>
-                <span className="flex min-w-0 items-start gap-1.5">
-                  <TaskIcon
-                    task={task}
-                    state={stateFor(task)}
-                    onStop={onStopTask ? handleStop : undefined}
-                  />
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="flex min-w-0 items-baseline gap-1.5">
-                      <span className={`min-w-0 truncate ${isSettledStopState(stateFor(task)) ? 'text-(--theme-fg-muted)' : 'text-(--theme-fg-primary)'}`}>
-                        {taskDescription(task.label)}
-                      </span>
-                      <StateSuffix state={stateFor(task)} />
-                    </span>
-                    {task.detail ? (
-                      <span className="line-clamp-2 text-(--theme-fg-muted)">
-                        {task.detail}
-                      </span>
-                    ) : null}
-                  </span>
-                </span>
-              </div>
-            </li>
-          ))}
-        </ol>
-      ) : null}
+      <div
+        inert={!open}
+        className={[
+          'grid [contain:inline-size] transition-[grid-template-rows,opacity] duration-[var(--interaction-duration,80ms)] ease-out motion-reduce:transition-none',
+          open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+        ].join(' ')}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <ol
+            className="flex flex-col overflow-y-auto overscroll-contain p-1"
+            style={{ maxHeight: listHeight }}
+          >
+            {tasks.map((task) => {
+              const state = stateFor(task)
+              const label = taskDescription(task.label)
+              const canStop = onStopTask && (!state || state === 'stop-failed')
+              return (
+                <li key={task.key} data-background-tasks-strip-row="" className="shrink-0" title={label}>
+                  {canStop ? (
+                    <Menu.Root onOpenChange={(menuOpen) => {
+                      if (menuOpen) setDisclosure('open')
+                    }}>
+                      <Menu.Trigger className={`${rowClassName} cursor-pointer hover:bg-[var(--browser-chrome-hover-bg)] focus-visible:bg-[var(--browser-chrome-hover-bg)]`}>
+                        {label}
+                      </Menu.Trigger>
+                      <Menu.Portal>
+                        <Menu.Positioner sideOffset={4} className="z-50">
+                          <Menu.Popup data-background-task-menu="" className="rounded-lg border border-[var(--chat-input-border)] bg-[var(--chat-input-bg)] p-1 text-[13px] text-(--theme-fg-primary) shadow-md">
+                            <Menu.Item
+                              className="cursor-pointer rounded-md px-3 py-1.5 data-[highlighted]:bg-[var(--browser-chrome-hover-bg)]"
+                              onClick={() => handleStop(task)}
+                            >
+                              Stop command
+                            </Menu.Item>
+                          </Menu.Popup>
+                        </Menu.Positioner>
+                      </Menu.Portal>
+                    </Menu.Root>
+                  ) : (
+                    <span className={rowClassName}>{label}</span>
+                  )}
+                  {state ? <span role="status" className="sr-only">{STOP_STATE_SUFFIX[state]}</span> : null}
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      </div>
     </div>
   )
+
+  // Reserve the list's height above the composer. Using fixed-height rows
+  // keeps the slot stable while the panel widens and expands upward.
+  return <div className="relative" style={{ height: `calc(max(2rem, ${listHeight}) + 2px)` }}>{panel}</div>
 }

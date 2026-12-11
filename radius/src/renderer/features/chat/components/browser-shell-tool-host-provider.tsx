@@ -23,6 +23,7 @@ import {
 } from '@shared/internal-pages/urls'
 import type { BrowserShellRuntimeProvider } from '@shared/chat/contracts'
 import {
+  resolveChatFileNavigationTarget,
   resolveChatFileReference,
   resolveChatLinkNavigationTarget,
   type ChatLinkNavigationTarget,
@@ -236,12 +237,7 @@ export function BrowserShellToolHostProvider({
 
   const normalizeMarkdownHref = React.useCallback((href: string) => {
     if (WEB_HREF_PATTERN.test(href)) return href
-    const localFileReference = resolveChatFileReference(href, { workspacePath })
-    if (!localFileReference) return href
-    return buildRadiusCoreFileViewerPageUrl({
-      ...localFileReference,
-      workspacePath: localFileReference.workspacePath ?? workspacePath,
-    })
+    return resolveChatFileNavigationTarget(href, { workspacePath })?.url ?? href
   }, [workspacePath])
 
   const resolveMarkdownImageSrc = React.useCallback((src: string) => {

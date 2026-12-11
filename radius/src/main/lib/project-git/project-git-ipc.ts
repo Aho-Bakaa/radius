@@ -68,6 +68,7 @@ import {
   watchProjectGitChanges,
 } from './project-git-change-service.ts'
 import { appendUtf8File } from '../encoding/safe-utf8.ts'
+import { projectGitHeightTraceFile } from './height-trace-file.ts'
 
 async function turnDiffDataSource(): Promise<TurnDiffDataSource> {
   const chatTurnService = await getChatTurnService()
@@ -81,7 +82,7 @@ async function turnDiffDataSource(): Promise<TurnDiffDataSource> {
 const watchIdsByWebContentsId = new Map<number, Set<string>>()
 let changeBroadcasterRegistered = false
 
-const HEIGHT_TRACE_FILE = '/tmp/radius-project-git-height-trace.jsonl'
+const HEIGHT_TRACE_FILE = projectGitHeightTraceFile()
 const DIFF_RESTORE_DEBUG_ENABLED = !app.isPackaged
 
 function syncWorktreeBranch(response: ProjectGitStatusResponse): ProjectGitStatusResponse {

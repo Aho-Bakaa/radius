@@ -1,5 +1,6 @@
 import { hostname } from 'node:os'
 import type {
+  AmikaPrincipalTokenResponse,
   CloudAgentProvider,
   CloudAgentPublicJwk,
   CloudAgentSessionRecord,
@@ -51,7 +52,7 @@ export class CloudAgentsClientError extends Error {
   }
 }
 
-export { DEFAULT_CLOUD_AGENTS_URL, cloudAgentsBaseUrl } from './configuration'
+export { DEFAULT_CLOUD_AGENTS_URL, amikaControlPlaneUrl, cloudAgentsBaseUrl } from './configuration'
 
 export function createCloudAgentsClient(options: CloudAgentsClientOptions) {
   const baseUrl = options.baseUrl.replace(/\/$/, '')
@@ -502,6 +503,34 @@ export function createCloudAgentsClient(options: CloudAgentsClientOptions) {
      * Called by an enrolled unattended Amika Mac (no user WorkOS token required)
      * to exchange its Ed25519 PoP signature for a short-lived Egress Gateway token.
      */
+    /**
+     * A short-lived Amika token for the signed-in person's own Macs, so reaching
+     * them needs no Amika account. Needs only the Radius sign-in, so it works
+     * on a Mac whose device key is not trusted yet.
+     */
+    async mintAmikaPrincipalToken(signal?: AbortSignal): Promise<AmikaPrincipalTokenResponse> {
+      const token = await options.getWorkOSAccessToken?.()
+      if (!token) throw new CloudAgentsClientError(401, 'workos_token_missing')
+      const path = '/v1/amika/principal-tokens'
+      const rawBody = JSON.stringify({ version: 1 })
+      const timeoutSignal = AbortSignal.timeout(20_000)
+      const response = await fetchImpl(`${baseUrl}${path}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+        },
+        body: rawBody,
+        signal: signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal,
+      })
+      const body = (await response.json().catch(() => ({}))) as { error?: string } & Partial<AmikaPrincipalTokenResponse>
+      if (!response.ok) throw new CloudAgentsClientError(response.status, body.error ?? 'amika_token_failed')
+      if (typeof body.token !== 'string' || !body.token || typeof body.expiresAt !== 'number') {
+        throw new CloudAgentsClientError(502, 'amika_token_invalid')
+      }
+      return body as AmikaPrincipalTokenResponse
+    },
+
     async exchangeAmikaMachineProxyToken(
       machineKey: StoredPopKeyRecord,
       providers: CloudAgentProvider[] = ['claude', 'codex'],

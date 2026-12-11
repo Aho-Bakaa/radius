@@ -26,6 +26,10 @@ export interface PermissionDecisionResult {
   guidance?: string
   /** The provider-supplied auto-resolution deadline elapsed. */
   timedOut?: boolean
+  /** The provider withdrew this individual prompt. */
+  cancelled?: boolean
+  /** The user applied a permission mode that resolves this prompt. */
+  autoResolved?: boolean
   /**
    * Question-card answers (stable answer key → answer), present only on
    * non-deny decisions for `kind: 'question'` prompts.
@@ -53,7 +57,6 @@ export interface RegisteredPermission {
    * with `'deny'` if the run is torn down before the reply lands.
    */
   resolve: (result: PermissionDecisionResult) => void
-  timeout?: ReturnType<typeof setTimeout>
 }
 
 const waiters = new Map<string, RegisteredPermission>()
@@ -72,8 +75,16 @@ export function awaitPermissionDecision(args: {
   autoApprovable?: boolean
   /** Optional provider-owned auto-resolution deadline. */
   timeoutMs?: number
+  signal?: AbortSignal
 }): Promise<PermissionDecisionResult> {
   return new Promise((resolve) => {
+    const { signal } = args
+    if (signal?.aborted) {
+      resolve({ decision: 'deny', cancelled: true })
+      return
+    }
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    const abort = () => waiter.resolve({ decision: 'deny', cancelled: true })
     const waiter: RegisteredPermission = {
       requestId: args.requestId,
       permissionId: args.permissionId,
@@ -81,15 +92,18 @@ export function awaitPermissionDecision(args: {
       toolName: args.toolName,
       autoApprovable: args.autoApprovable,
       decisions: args.decisions,
-      resolve,
-    }
-    waiters.set(args.permissionId, waiter)
-    if (typeof args.timeoutMs === 'number' && Number.isFinite(args.timeoutMs) && args.timeoutMs >= 0) {
-      waiter.timeout = setTimeout(() => {
+      resolve: (result) => {
         if (waiters.get(args.permissionId) !== waiter) return
         waiters.delete(args.permissionId)
-        resolve({ decision: 'deny', timedOut: true })
-      }, args.timeoutMs)
+        signal?.removeEventListener('abort', abort)
+        if (timeout !== undefined) clearTimeout(timeout)
+        resolve(result)
+      },
+    }
+    waiters.set(args.permissionId, waiter)
+    signal?.addEventListener('abort', abort, { once: true })
+    if (typeof args.timeoutMs === 'number' && Number.isFinite(args.timeoutMs) && args.timeoutMs >= 0) {
+      timeout = setTimeout(() => waiter.resolve({ decision: 'deny', timedOut: true }), args.timeoutMs)
     }
   })
 }
@@ -104,8 +118,6 @@ export function resolvePermissionReply(payload: BrowserShellPermissionReplyPaylo
   const waiter = waiters.get(payload.permissionId)
   if (!waiter) return false
   if (waiter.requestId !== payload.requestId) return false
-  waiters.delete(payload.permissionId)
-  if (waiter.timeout) clearTimeout(waiter.timeout)
   const decision = normalizeDecision(payload.decision, waiter.decisions)
   waiter.resolve({
     decision,
@@ -125,12 +137,10 @@ export function resolvePendingPermissionsForRequest(
   decision: PermissionDecisionId,
 ): number {
   let count = 0
-  for (const [permissionId, waiter] of [...waiters.entries()]) {
+  for (const waiter of waiters.values()) {
     if (waiter.requestId !== requestId) continue
     if (!predicate(waiter)) continue
-    waiters.delete(permissionId)
-    if (waiter.timeout) clearTimeout(waiter.timeout)
-    waiter.resolve({ decision: normalizeDecision(decision, waiter.decisions) })
+    waiter.resolve({ decision: normalizeDecision(decision, waiter.decisions), autoResolved: true })
     count += 1
   }
   return count
@@ -142,10 +152,8 @@ export function resolvePendingPermissionsForRequest(
  * after the user clicks Stop.
  */
 export function cancelPermissionsForRequest(requestId: string): void {
-  for (const [permissionId, waiter] of waiters) {
+  for (const waiter of waiters.values()) {
     if (waiter.requestId !== requestId) continue
-    waiters.delete(permissionId)
-    if (waiter.timeout) clearTimeout(waiter.timeout)
     waiter.resolve({ decision: 'deny' })
   }
 }

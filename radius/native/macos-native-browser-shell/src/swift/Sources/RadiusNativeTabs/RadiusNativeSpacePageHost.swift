@@ -77,13 +77,16 @@ final class RadiusNativeSpacePageHost {
     var slot: CGFloat = 0
     var eligible = true
     var spaceId: String?
+    var sidebarWidth: Double?
+    let setSidebarWidth: ((Double) -> Void)?
     let searchText: (() -> NSTextField?)?
     let searchPresentation = RadiusNativeSpaceSearchText()
     init(page: RadiusNativeSpacePageView, home: NSView, spacesView: RadiusNativeSpacesView?,
-      searchText: (() -> NSTextField?)?) {
+      searchText: (() -> NSTextField?)?, setSidebarWidth: ((Double) -> Void)?) {
       self.page = page; self.home = home; autoresizingMask = page.autoresizingMask
       self.spacesView = spacesView
       self.searchText = searchText
+      self.setSidebarWidth = setSidebarWidth
     }
   }
 
@@ -134,7 +137,8 @@ final class RadiusNativeSpacePageHost {
 
   func register(_ page: RadiusNativeSpacePageView, in home: NSView, presented: Bool,
     spacesView: RadiusNativeSpacesView? = nil, searchText: (() -> NSTextField?)? = nil,
-    backdrop: RadiusNativeWindowBackdropView? = nil, floatingBackdrop: RadiusNativeWindowBackdropView? = nil) {
+    backdrop: RadiusNativeWindowBackdropView? = nil, floatingBackdrop: RadiusNativeWindowBackdropView? = nil,
+    setSidebarWidth: ((Double) -> Void)? = nil) {
     CATransaction.begin(); CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
     let id = ObjectIdentifier(page)
@@ -145,7 +149,8 @@ final class RadiusNativeSpacePageHost {
         window.setAccessibilityChildren((window.accessibilityChildren() ?? []) + [surface])
       }
     }
-    let entry = Entry(page: page, home: home, spacesView: spacesView, searchText: searchText)
+    let entry = Entry(page: page, home: home, spacesView: spacesView,
+      searchText: searchText, setSidebarWidth: setSidebarWidth)
     entry.backdrop = backdrop; entry.floatingBackdrop = floatingBackdrop
     backdrop?.onSpaceAppearanceChanged = { [weak self] in self?.prepareArtwork() }
     floatingBackdrop?.onSpaceAppearanceChanged = { [weak self] in self?.prepareArtwork() }
@@ -162,7 +167,7 @@ final class RadiusNativeSpacePageHost {
   }
 
   func update(_ page: RadiusNativeSpacePageView, eligible: Bool, spaceId: String? = nil,
-    spaces: [RadiusNativeSpace]? = nil) {
+    spaces: [RadiusNativeSpace]? = nil, sidebarWidth: Double? = nil) {
     CATransaction.begin(); CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
     let id = ObjectIdentifier(page)
@@ -170,14 +175,16 @@ final class RadiusNativeSpacePageHost {
     entry.eligible = eligible
     if let spaceId { entry.spaceId = spaceId }
     if let spaces { spaceOrder = spaces.map(\.id) }
+    if let sidebarWidth { entry.sidebarWidth = sidebarWidth }
     prepareArtwork()
     if page.appearance?.name != home.effectiveAppearance.name { page.appearance = home.effectiveAppearance }
     if page.frame.size != home.bounds.size { page.setFrameSize(home.bounds.size) }
     if isInteracting, selected != id, eligible, let spaceId = entry.spaceId,
       let slot = swipeSlots[spaceId], !visible.contains(id) {
       entry.slot = slot
-      prepareMovingPage(entry)
       visible.insert(id)
+      matchSidebarWidth(of: entry)
+      prepareMovingPage(entry)
       applyVisibility()
       _ = presentSwipePosition()
     }
@@ -265,8 +272,23 @@ final class RadiusNativeSpacePageHost {
     return true
   }
 
+  /// Resize only the neighbours that can be revealed on the next swipe,
+  /// after the resize handle is released.
+  func prepareAdjacentSidebarWidths(from page: RadiusNativeSpacePageView) {
+    let id = ObjectIdentifier(page)
+    guard selected == id, let spaceId = entries[id]?.spaceId,
+      let index = spaceOrder.firstIndex(of: spaceId) else { return }
+    let neighbors = [index - 1, index + 1].filter { spaceOrder.indices.contains($0) }
+      .map { spaceOrder[$0] }
+    for entry in entries.values where entry.eligible {
+      if let destination = entry.spaceId, neighbors.contains(destination) {
+        matchSidebarWidth(of: entry)
+      }
+    }
+  }
+
   /// Keep the selected page and its neighbours on one compositor-owned strip.
-  /// No selection, view reparenting, or AppKit row layout occurs per sample.
+  /// Prepare a newly adjacent page before revealing it. Later samples translate layers only.
   @discardableResult
   func trackSwipe(from page: RadiusNativeSpacePageView, spaces: [RadiusNativeSpace], translation: CGFloat,
     allowsSpaceCreation: Bool = false, reducedMotion: Bool = false) -> CGFloat {
@@ -299,6 +321,7 @@ final class RadiusNativeSpacePageHost {
       surface.track.frame = surface.bounds
       for key in visible {
         guard let entry = entries[key] else { continue }
+        matchSidebarWidth(of: entry)
         prepareMovingPage(entry)
       }
       applyVisibility()
@@ -345,6 +368,12 @@ final class RadiusNativeSpacePageHost {
       width: min(85, sidebar.width), height: sidebar.height)
     creationEdge.update(excess: creationEdgeEnabled ? excess : 0,
       dark: creationEdgeDark, accent: creationEdgeAccent)
+  }
+
+  private func matchSidebarWidth(of entry: Entry) {
+    guard let selected, let width = entries[selected]?.sidebarWidth,
+      entry.sidebarWidth != width else { return }
+    entry.setSidebarWidth?(width)
   }
 
   private func prepareMovingPage(_ entry: Entry) {

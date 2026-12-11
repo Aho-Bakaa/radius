@@ -1050,12 +1050,17 @@ export class IncrementalAgentProcessor {
         // the turn legitimately ends while a backgrounded command/subagent still
         // runs, and its row must stay live until its own lifecycle event settles it
         // (task completion, or the explicit cancel sweep on user stop/teardown).
-        for (const [, tool] of this.toolByCallId) {
-            if (tool.runId === runId && isInProgressToolStatus(tool.status) && !tool.tool?.background) {
+        for (const tool of this.toolByCallId.values()) {
+            if (tool.runId !== runId)
+                continue;
+            if (tool.permissionRequest) {
+                this.dispelPermissionRequest(tool);
+                tool.status = 'cancelled';
+                tool.completedAtMs ??= timestampMs ?? Date.now();
+            }
+            else if (isInProgressToolStatus(tool.status) && !tool.tool?.background) {
                 tool.status = 'completed';
-                if (tool.completedAtMs === undefined) {
-                    tool.completedAtMs = timestampMs ?? Date.now();
-                }
+                tool.completedAtMs ??= timestampMs ?? Date.now();
             }
         }
         this.closeCurrentInterleavedBatch(runId, timestampMs);

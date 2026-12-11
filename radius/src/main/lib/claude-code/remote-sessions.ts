@@ -12,7 +12,7 @@ import {
 import { attachmentScratchRoot } from '@main/lib/chat/file-attachment-processing.ts'
 
 import { pinnedClaudeCodeRuntime } from './binary.ts'
-import { REMOTE_AUTH_MISSING_MESSAGE, resolveRemoteClaudeAuth, type RemoteClaudeAuth } from './remote-auth.ts'
+import { HOST_LOGIN_CHECK_SCRIPT, REMOTE_AUTH_MISSING_MESSAGE, resolveRemoteClaudeAuth, type RemoteClaudeAuth } from './remote-auth.ts'
 import {
   attachmentNamesInTranscript,
   claudeProjectFolder,
@@ -37,6 +37,7 @@ import {
   type PinnedRuntimePlan,
   type PreparedHost,
   type RemoteHost,
+  runScript,
 } from '@main/lib/remote-macs/host.ts'
 import { askedFolderProblem, resolveFolderOnHost, type MoveDestination } from '@main/lib/remote-macs/destination.ts'
 import { remotePathFor, type ClaudeCodeRemoteSpawnConfig } from './remote-spawn.ts'
@@ -93,6 +94,8 @@ export interface RemoteSessionDependencies {
   ensureCloudHost?: (options?: EnsureCloudHostOptions) => Promise<RemoteHost>
   prepareHost?: (host: RemoteHost, plan: PinnedRuntimePlan) => Promise<PreparedHost>
   resolveAuth?: (sessionEnv: NodeJS.ProcessEnv) => Promise<RemoteClaudeAuth | null>
+  /** Whether Radius's Claude Code on that Mac is signed in on its own. */
+  hostSignedIn?: (host: RemoteHost, plan: PinnedRuntimePlan) => Promise<boolean>
   mirrorFolder?: typeof mirrorFolder
   copyTranscript?: typeof copyTranscript
   folderExists?: typeof folderExists
@@ -117,6 +120,11 @@ function isRealFolder(folder: string): boolean {
 /** Where a Mac keeps the copies Radius makes for sessions that run there. */
 function remoteBase(home: string): string {
   return `${home}/.radius/remote-claude`
+}
+
+async function hostSignedIn(host: RemoteHost, plan: PinnedRuntimePlan): Promise<boolean> {
+  const result = await runScript(host, HOST_LOGIN_CHECK_SCRIPT, [plan.version, plan.executable], { timeoutMs: 30_000 })
+  return result.status === 0 && result.stdout.trim() === 'signed-in'
 }
 
 function defaultPinnedPlan(): PinnedRuntimePlan {
@@ -223,8 +231,14 @@ export class ClaudeCodeRemoteSessions {
       return { env: {}, source: 'cloud-egress-proxy' }
     }
     const auth = await (this.deps.resolveAuth ?? ((env) => resolveRemoteClaudeAuth(env, this.deps.env)))(sessionEnv)
-    if (!auth) throw new Error(REMOTE_AUTH_MISSING_MESSAGE)
-    return auth
+    if (auth) return auth
+    // Nothing to hand over from here: the other Mac may be signed in to Claude Code itself.
+    if (host) {
+      const { plan } = await this.prepare(host)
+      const signedIn = await (this.deps.hostSignedIn ?? hostSignedIn)(host, plan).catch(() => false)
+      if (signedIn) return { env: {}, source: 'host-login' }
+    }
+    throw new Error(REMOTE_AUTH_MISSING_MESSAGE)
   }
 
   /**

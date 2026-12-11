@@ -12,22 +12,25 @@ const LOGIN_SHELL_TIMEOUT_MS = 5_000
 
 /**
  * Join PATH-shaped values into one list, first occurrence wins. Callers pass
- * the most authoritative source first.
+ * the most authoritative source first. Entries are split and joined on the
+ * platform PATH delimiter (';' on Windows, ':' elsewhere).
  */
 export function mergePathValues(...values: (string | undefined | null)[]): string {
+  const delimiter = process.platform === 'win32' ? ';' : ':'
   const seen = new Set<string>()
   const merged: string[] = []
   for (const value of values) {
-    for (const entry of (value ?? '').split(':')) {
+    for (const entry of (value ?? '').split(delimiter)) {
       if (!entry || seen.has(entry)) continue
       seen.add(entry)
       merged.push(entry)
     }
   }
-  return merged.join(':')
+  return merged.join(delimiter)
 }
 
 function fallbackPathDirectories(env: NodeJS.ProcessEnv): string {
+  if (process.platform === 'win32') return ''
   return mergePathValues(
     env.BUN_INSTALL ? `${env.BUN_INSTALL}/bin` : '',
     ...FALLBACK_PATH_DIRECTORIES,

@@ -3,10 +3,12 @@ import { statSync } from 'node:fs'
 import { arch, hostname, release, userInfo } from 'node:os'
 import { createInterface } from 'node:readline'
 
-import { discoverInstances, requestInstance, RadiusCliError } from './client.js'
+import { discoverInstances, requestInstance, RadiusCliError, selectInstance } from './client.js'
 import { machineId } from './machine-identity.js'
+import { amikaRigName, buildMoveTargets, formatMoveTargets, type MoveTargetsReport } from './machine-targets.js'
 import {
   addMachine,
+  defaultMachineName,
   findMachine,
   assertSavedMachine,
   installOnMachine,
@@ -27,6 +29,7 @@ import {
   RADIUS_AUTOMATION_PROTOCOL_MIN,
   RADIUS_MACHINE_PROTOCOL_MAX,
   RADIUS_MACHINE_PROTOCOL_MIN,
+  type RadiusAppMachines,
   type RadiusAutomationHandshake,
   type RadiusMachineHello,
   type RadiusMachineInstance,
@@ -35,6 +38,10 @@ import { listSshConfigHosts } from './ssh-config.js'
 
 export const MACHINE_USAGE = `radius machine <verb> [options]
 
+  radius machine targets [--check]         Every place an agent session can move to (this Mac, Radius
+                                           Cloud Macs, added Macs, ssh config hosts, Amika rigs), whether
+                                           it is ready, and the commands that set it up
+      [--no-amika] [--instance <id>]         --check connects to added Macs to see how each is doing
   radius machine hosts [--amika]           Hosts in your ssh config you can add (--amika: your Amika rigs too)
   radius machine add <ssh-target>          Add a Mac you reach with ssh
   radius machine add amika:<rig>           Add a Mac you reach through Amika
@@ -134,20 +141,34 @@ function confirm(question: string): Promise<boolean> {
   })
 }
 
-type Flags = { amika: boolean; downloadUrl?: string; install: boolean; json: boolean; name?: string; values: string[]; withoutRadius: boolean }
+type Flags = {
+  amika: boolean
+  check: boolean
+  downloadUrl?: string
+  install: boolean
+  instance?: string
+  json: boolean
+  name?: string
+  noAmika: boolean
+  values: string[]
+  withoutRadius: boolean
+}
 
 function parseFlags(args: readonly string[]): Flags {
-  const flags: Flags = { amika: false, install: false, json: false, values: [], withoutRadius: false }
+  const flags: Flags = { amika: false, check: false, install: false, json: false, noAmika: false, values: [], withoutRadius: false }
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
     if (arg === '--json') flags.json = true
     else if (arg === '--install') flags.install = true
     else if (arg === '--without-radius') flags.withoutRadius = true
     else if (arg === '--amika') flags.amika = true
-    else if (arg === '--name' || arg === '--download-url') {
+    else if (arg === '--check') flags.check = true
+    else if (arg === '--no-amika') flags.noAmika = true
+    else if (arg === '--name' || arg === '--download-url' || arg === '--instance') {
       const value = args[index + 1]
       if (!value) throw new RadiusCliError('INVALID_REQUEST', `${arg} requires a value`)
       if (arg === '--name') flags.name = value
+      else if (arg === '--instance') flags.instance = value
       else flags.downloadUrl = value
       index += 1
     } else if (arg.startsWith('-') && arg !== '-') {
@@ -184,6 +205,60 @@ function statusLine(status: MachineStatus): string {
   return status.reason ? `${line}\n${' '.repeat(17)}${status.reason}` : line
 }
 
+/**
+ * What the Radius app on this Mac offers switch_workspace, or why it could not
+ * be asked. With several apps running and none named, the newest that answers.
+ */
+async function askAppForMachines(selector: string | undefined): Promise<RadiusAppMachines | { error: string }> {
+  const ask = async (instance: ReturnType<typeof selectInstance>) =>
+    await requestInstance(instance, 'command', { command: { resource: 'app', verb: 'machines' } }, 10_000) as RadiusAppMachines
+  const describe = (error: unknown) => error instanceof RadiusCliError && error.code === 'CAPABILITY_UNAVAILABLE'
+    ? 'the running Radius is too old to list Cloud Macs; update it'
+    : error instanceof RadiusCliError ? `${error.code}: ${error.message}` : String(error)
+  const named = selector ?? (process.env.RADIUS_INSTANCE_ID?.trim() || undefined)
+  try {
+    return await ask(selectInstance(named))
+  } catch (error) {
+    if (named || !(error instanceof RadiusCliError) || error.code !== 'INSTANCE_AMBIGUOUS') return { error: describe(error) }
+    let last: unknown = error
+    for (const instance of discoverInstances()) {
+      try {
+        return await ask(instance)
+      } catch (failure) {
+        last = failure
+      }
+    }
+    return { error: describe(last) }
+  }
+}
+
+/** This Mac's own rig in Amika, named as the Radius app names it from LocalHostName. */
+function thisMacRig(): string {
+  try {
+    const name = execFileSync('/usr/sbin/scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', timeout: 5_000 }).trim()
+    if (name) return amikaRigName(name)
+  } catch {
+    // Fall back to the host name, as the app does.
+  }
+  return amikaRigName(hostname())
+}
+
+export async function gatherMoveTargets(options: { check: boolean; amika: boolean; instance?: string }): Promise<MoveTargetsReport> {
+  const [app, machines] = await Promise.all([
+    askAppForMachines(options.instance),
+    options.check ? listMachineStatuses() : Promise.resolve(readMachines()),
+  ])
+  return buildMoveTargets({
+    amika: options.amika ? listAmikaRigs() : null,
+    app,
+    machines,
+    nameFor: defaultMachineName,
+    thisMacRig: options.amika ? thisMacRig() : null,
+    quote: shellQuote,
+    sshHosts: listSshConfigHosts(),
+  })
+}
+
 export async function runMachineCommand(args: readonly string[], cliVersion: string): Promise<void> {
   const verb = args[0]
   if (!verb || verb === 'help' || args.includes('--help')) {
@@ -197,6 +272,11 @@ export async function runMachineCommand(args: readonly string[], cliVersion: str
       const hello = await machineHello(cliVersion)
       // One line: the Mac that asked reads the last line of what ssh printed.
       process.stdout.write(`${JSON.stringify(hello)}\n`)
+      return
+    }
+    case 'targets': {
+      const report = await gatherMoveTargets({ amika: !flags.noAmika, check: flags.check, ...(flags.instance ? { instance: flags.instance } : {}) })
+      print(flags, report, formatMoveTargets(report))
       return
     }
     case 'hosts': {

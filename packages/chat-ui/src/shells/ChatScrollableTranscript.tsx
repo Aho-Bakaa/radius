@@ -4615,15 +4615,9 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     // tears down and replays layout effects while preserving refs, so gating
     // observer installation behind `scrollInitializedRef` leaves the replayed
     // tree without an observer just as surface-owned history begins to arrive.
-    const pinHiddenTranscriptToBottom = () => {
-      // A hidden document runs no animation frames, so a deferred write would
-      // land only after the tab is back on screen: one frame after the answer
-      // has already been shown, as a visible jump. Chromium presents the hidden
-      // renderer's next painted frame the instant the tab returns, so pin the
-      // transcript in the same task as the DOM change and that first frame is
-      // already at the bottom. The scroll event for this write is dispatched
-      // with the first visible frame; the listener re-arms follow positionally
-      // (still at the bottom), so no rAF-timed auto-scroll flag is needed.
+    const pinTranscriptToBottom = () => {
+      // Pin before the next paint. A deferred write would show the old scroll
+      // position briefly when the viewport resizes or a hidden tab returns.
       isAutoScrollingRef.current = true
       scrollTranscriptToBottom(container)
       prevScrollTopRef.current = container.scrollTop
@@ -4648,7 +4642,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       if (!hasAddedContent) return
 
       if (hidden) {
-        pinHiddenTranscriptToBottom()
+        pinTranscriptToBottom()
         return
       }
 
@@ -4666,6 +4660,20 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
 
     observer.observe(container, { childList: true, subtree: true, characterData: true })
 
+    // The composer can resize the viewport without changing the transcript.
+    let viewportHeight = container.clientHeight
+    const viewportObserver = typeof ResizeObserver === 'undefined'
+      ? undefined
+      : new ResizeObserver(() => {
+        const nextHeight = container.clientHeight
+        if (viewportHeight === nextHeight) return
+        viewportHeight = nextHeight
+        if (shouldAutoScrollRef.current && pinnedScrollTopRef.current === null) {
+          pinTranscriptToBottom()
+        }
+      })
+    viewportObserver?.observe(container, { box: 'border-box' })
+
     // Belt for growth the observer cannot see (fonts, images, late layout):
     // when the document becomes visible while still following, make sure the
     // bottom is pinned before any deferred work runs. A no-op when the hidden
@@ -4673,12 +4681,13 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     const handleVisibilityChange = () => {
       if (typeof document === 'undefined' || document.visibilityState !== 'visible') return
       if (!shouldAutoScrollRef.current || pinnedScrollTopRef.current !== null) return
-      pinHiddenTranscriptToBottom()
+      pinTranscriptToBottom()
     }
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', handleVisibilityChange)
 
     return () => {
       observer.disconnect()
+      viewportObserver?.disconnect()
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [scrollToBottomOnMount, refreshKey])

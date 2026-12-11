@@ -766,7 +766,6 @@ function ShellChatSurfaceControllerHost({
       key: task.taskId,
       taskId: task.taskId,
       label: task.description,
-      detail: task.lastActivity ?? task.kind,
       isSubagent: task.isSubagent,
     })),
     [backgroundTasks],

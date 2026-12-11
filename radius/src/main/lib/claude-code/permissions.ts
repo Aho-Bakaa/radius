@@ -327,6 +327,39 @@ function permissionSummary(toolName: string, input: Record<string, unknown>, tit
   return `Allow ${toolName}`
 }
 
+async function awaitClaudePermission(
+  turn: ClaudeCodePermissionTurn,
+  prompt: RuntimeAgentCanonicalEventInput,
+  options: Parameters<typeof awaitPermissionDecision>[0],
+): Promise<PermissionDecisionResult> {
+  if (options.signal?.aborted) return { decision: 'deny', cancelled: true }
+
+  const pending = awaitPermissionDecision(options)
+  emitCanonicalEvents(turn.sink, [prompt], turn.modelId)
+  const result = await pending
+  // The host journals explicit replies. Provider withdrawals, deadlines, and
+  // permission-mode changes also need a terminal event for the original prompt.
+  const { payload, parentId, source } = prompt
+  if (result.cancelled || result.timedOut) {
+    emitCanonicalEvents(turn.sink, [{
+      kind: result.timedOut ? 'permission.expired' : 'permission.cancelled',
+      status: result.timedOut ? 'expired' : 'cancelled',
+      payload,
+      parentId,
+      source,
+    }], turn.modelId)
+  } else if (result.autoResolved) {
+    emitCanonicalEvents(turn.sink, [{
+      kind: 'permission.resolved',
+      status: 'completed',
+      payload: { ...payload, decision: result.decision },
+      parentId,
+      source,
+    }], turn.modelId)
+  }
+  return result
+}
+
 async function requestRadiusPermission(args: {
   toolName: string
   input: Record<string, unknown>
@@ -338,7 +371,8 @@ async function requestRadiusPermission(args: {
   toolUseId: string
   /** Precomputed card text (subagent prompts carry attribution). */
   summary?: string
-  options?: ClaudeCodeCanUseToolOptions
+  options: ClaudeCodeCanUseToolOptions
+  timeoutMs?: number
 }): Promise<PermissionDecisionResult> {
   // The permissionId only correlates the user's reply via awaitPermissionDecision;
   // the item key (toolId) must be the real tool_use.id so the prompt resolves in
@@ -346,12 +380,12 @@ async function requestRadiusPermission(args: {
   // no row — for those this same event CREATES the pending card row.)
   const permissionId = `claude-${randomUUID()}`
   const identity = parseMcpToolIdentity(args.toolName)
-  const serverName = args.options?.mcpServer?.name || identity?.serverId
+  const serverName = args.options.mcpServer?.name || identity?.serverId
   const summary = args.summary ?? (serverName
     ? `Allow the ${serverName} MCP server to run tool "${identity?.toolName ?? args.toolName}"?`
     : permissionSummary(args.toolName, args.input, args.title))
   // This adapter returns updatedInput only; it cannot persist an MCP allow rule.
-  const decisions = serverName || args.options?.suppressAlwaysAllowRule
+  const decisions = serverName || args.options.suppressAlwaysAllowRule
     ? CLAUDE_CODE_PERMISSION_DECISIONS.filter((decision) => decision.id !== 'allow_always')
     : CLAUDE_CODE_PERMISSION_DECISIONS
   const request: AgentPermissionRequest = {
@@ -362,26 +396,28 @@ async function requestRadiusPermission(args: {
     details: {
       command: typeof args.input.command === 'string' ? args.input.command : undefined,
       files: typeof args.input.file_path === 'string' ? [args.input.file_path] : undefined,
-      reason: args.options?.description ?? args.options?.decisionReason,
+      reason: args.options.description ?? args.options.decisionReason,
       ...(serverName ? { mcp: { serverName, arguments: args.input } } : {}),
     },
     decisions,
-    ...(args.options?.defaultToNo ? { defaultToNo: true } : {}),
+    ...(args.options.defaultToNo ? { defaultToNo: true } : {}),
   }
-  emitCanonicalEvents(args.turn.sink, [args.normalizer.permissionRequested({
+  const prompt = args.normalizer.permissionRequested({
     toolName: args.toolName,
     input: args.input,
     request,
     toolId: args.toolUseId,
-  })], args.turn.modelId)
+  })
 
-  return await awaitPermissionDecision({
+  return awaitClaudePermission(args.turn, prompt, {
     requestId: args.turn.requestId,
     permissionId,
     decisions,
+    signal: args.options.signal,
+    timeoutMs: args.timeoutMs,
     kind: 'permission',
     toolName: args.toolName,
-    autoApprovable: !args.options?.defaultToNo && !args.options?.matchedAskRule,
+    autoApprovable: !args.options.defaultToNo && !args.options.matchedAskRule,
   })
 }
 
@@ -443,23 +479,15 @@ export function createClaudeCodeCanUseTool(deps: ClaudeCodeCanUseToolDeps) {
       if (typeof options.agentID === 'string' && options.agentID) {
         return await promptForSubagent(deps, turn, normalizer, toolName, input, options)
       }
-      // The CLI aborts pending permission requests (task stopped, turn
-      // interrupted); resolve deny instead of leaving the await stranded.
-      const aborted = new Promise<PermissionDecisionResult>((resolve) => {
-        options.signal?.addEventListener('abort', () => resolve({ decision: 'deny' }), { once: true })
+      const result = await requestRadiusPermission({
+        toolName,
+        input,
+        title: options.title,
+        turn,
+        normalizer,
+        toolUseId: options.toolUseID,
+        options,
       })
-      const result = await Promise.race([
-        requestRadiusPermission({
-          toolName,
-          input,
-          title: options.title,
-          turn,
-          normalizer,
-          toolUseId: options.toolUseID,
-          options,
-        }),
-        aborted,
-      ])
       if (result.decision === 'deny') {
         return { behavior: 'deny', message: deniedMessage(result.guidance) }
       }
@@ -490,37 +518,17 @@ async function promptForSubagent(
 ): Promise<ClaudeCodeCanUseToolResult> {
   const description = deps.getTaskDescription(options.agentID ?? '') ?? 'background task'
   const summary = `Background agent “${description}”: ${permissionSummary(toolName, input, options.title)}`
-  let timeoutTimer: NodeJS.Timeout | undefined
-  // Deliberately not unref'd: this timer is the only thing guaranteed to
-  // resolve an unanswered prompt, and it is cleared on decision.
-  const timedOut = new Promise<'timeout'>((resolve) => {
-    timeoutTimer = setTimeout(
-      () => resolve('timeout'),
-      deps.subagentPermissionTimeoutMs ?? SUBAGENT_PERMISSION_TIMEOUT_MS,
-    )
+  const outcome = await requestRadiusPermission({
+    toolName,
+    input,
+    title: options.title,
+    turn,
+    normalizer,
+    toolUseId: options.toolUseID,
+    summary,
+    options,
+    timeoutMs: deps.subagentPermissionTimeoutMs ?? SUBAGENT_PERMISSION_TIMEOUT_MS,
   })
-  const aborted = new Promise<PermissionDecisionResult>((resolve) => {
-    options.signal?.addEventListener('abort', () => resolve({ decision: 'deny' }), { once: true })
-  })
-  let outcome: PermissionDecisionResult | 'timeout'
-  try {
-    outcome = await Promise.race([
-      requestRadiusPermission({
-        toolName,
-        input,
-        title: options.title,
-        turn,
-        normalizer,
-        toolUseId: options.toolUseID,
-        summary,
-        options,
-      }),
-      timedOut,
-      aborted,
-    ])
-  } finally {
-    if (timeoutTimer) clearTimeout(timeoutTimer)
-  }
   // The prompting turn may have ended while the card sat unanswered; the
   // resolution row goes to whichever turn is attached now.
   const resolutionTurn = deps.getTurn()
@@ -529,10 +537,10 @@ async function promptForSubagent(
       toolName,
       toolId: options.toolUseID,
       summary,
-      outcome: outcome === 'timeout' ? 'timeout' : outcome.decision === 'deny' ? 'deny' : 'allow',
+      outcome: outcome.timedOut ? 'timeout' : outcome.decision === 'deny' ? 'deny' : 'allow',
     })], resolutionTurn.modelId)
   }
-  if (outcome === 'timeout') {
+  if (outcome.timedOut) {
     return { behavior: 'deny', message: 'The user did not answer the permission prompt in time; the action was denied.' }
   }
   if (outcome.decision === 'deny') {
@@ -571,45 +579,21 @@ async function promptForUserQuestion(
     questions,
     summary,
   })
-  emitCanonicalEvents(turn.sink, [normalizer.permissionRequested({
+  const prompt = normalizer.permissionRequested({
     toolName: 'AskUserQuestion',
     input,
     request,
     toolId: options.toolUseID,
-  })], turn.modelId)
-
-  const aborted = new Promise<PermissionDecisionResult>((resolve) => {
-    options.signal?.addEventListener('abort', () => resolve({ decision: 'deny' }), { once: true })
   })
-  const races: Array<Promise<PermissionDecisionResult | 'timeout'>> = [
-    awaitPermissionDecision({
-      requestId: turn.requestId,
-      permissionId,
-      decisions: QUESTION_PROMPT_DECISIONS,
-    }),
-    aborted,
-  ]
-  let timeoutTimer: NodeJS.Timeout | undefined
-  if (isSubagent) {
-    // Deliberately not unref'd, matching promptForSubagent: the timer is
-    // the only guaranteed resolution for an unanswered prompt.
-    races.push(new Promise<'timeout'>((resolve) => {
-      timeoutTimer = setTimeout(
-        () => resolve('timeout'),
-        deps.subagentPermissionTimeoutMs ?? SUBAGENT_PERMISSION_TIMEOUT_MS,
-      )
-    }))
-  }
-  let outcome: PermissionDecisionResult | 'timeout'
-  try {
-    outcome = await Promise.race(races)
-  } finally {
-    if (timeoutTimer) clearTimeout(timeoutTimer)
-  }
+  const outcome = await awaitClaudePermission(turn, prompt, {
+    requestId: turn.requestId,
+    permissionId,
+    decisions: QUESTION_PROMPT_DECISIONS,
+    signal: options.signal,
+    timeoutMs: isSubagent ? deps.subagentPermissionTimeoutMs ?? SUBAGENT_PERMISSION_TIMEOUT_MS : undefined,
+  })
 
-  const reply = outcome === 'timeout'
-    ? null
-    : mapQuestionReply(outcome, questions)
+  const reply = outcome.timedOut ? null : mapQuestionReply(outcome, questions)
   if (isSubagent) {
     const resolutionTurn = deps.getTurn()
     if (resolutionTurn) {
@@ -617,7 +601,7 @@ async function promptForUserQuestion(
         toolName: 'AskUserQuestion',
         toolId: options.toolUseID,
         summary,
-        outcome: reply?.type === 'answered' ? 'allow' : outcome === 'timeout' ? 'timeout' : 'deny',
+        outcome: reply?.type === 'answered' ? 'allow' : outcome.timedOut ? 'timeout' : 'deny',
       })], resolutionTurn.modelId)
     }
   }
