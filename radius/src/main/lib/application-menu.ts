@@ -18,7 +18,6 @@ import {
 import { runBrowserShortcut } from '@main/lib/browser-shortcuts'
 import { recentSyntheticKeys } from '@main/features/browser-harness/page-session/synthetic-key-log'
 import { getEffectiveShortcutEntries } from '@main/lib/keybindings/keybindings-store'
-import { buildReplayMenuItems } from '@main/lib/replay/replay-menu'
 import { groupChatHistoryEntriesByCreatedDate } from '@main/lib/chat/chat-history-menu-groups'
 import type { BrowserShellUpdateState } from '@shared/updates/contracts'
 import {
@@ -76,8 +75,6 @@ export type ApplicationMenuBuildOptions = {
   isPackaged?: boolean
   platform?: NodeJS.Platform
   shortcutSnapshot?: ReturnType<typeof getEffectiveShortcutEntries>
-  showReplayMenu?: boolean
-  replayMenuItems?: MenuItemConstructorOptions[]
 }
 
 const RECENT_CHAT_MENU_LIMIT = 5
@@ -702,18 +699,6 @@ export function buildApplicationMenuTemplate(
     })
   }
 
-  // Replay submenu — only listed in dev / when the env opts in. The
-  // chat UI is unchanged regardless; this menu just toggles whether
-  // the chat runtime talks to the local replay proxy or the real
-  // upstream API.
-  const showReplayMenu = options.showReplayMenu
-    ?? (process.env.BROWSER_SHELL_REPLAY_MENU === '1' || Boolean(process.env.BROWSER_SHELL_REPLAY_MODE))
-  if (showReplayMenu) {
-    template.push({
-      label: t('appMenu.replay'),
-      submenu: options.replayMenuItems ?? buildReplayMenuItems(),
-    })
-  }
   // Custom Window menu so we can omit macOS's default "Show Next Tab" /
   // "Show Previous Tab" entries. Those entries register Ctrl+Tab and
   // Ctrl+Shift+Tab as menu accelerators, which the OS then consumes

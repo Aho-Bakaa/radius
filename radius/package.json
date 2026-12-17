@@ -130,7 +130,6 @@
     "test:imports:presentation-native": "bash ./scripts/test-native-settings-import-presentation.sh",
     "fixtures:import": "tsx --tsconfig tsconfig.test.json scripts/materialize-browser-import-fixtures.ts",
     "test:spaces": "tsx --tsconfig tsconfig.test.json --test test/keybindings/profile-space-shortcuts.test.ts test/profiles/profile-spaces-controller.test.ts test/profiles/profile-spaces-window.test.ts test/profiles/profile-menu-command.test.ts test/profiles/space-creation-flow.test.ts test/profiles/space-projection.test.ts test/profiles/renderer-profiles-store.test.ts test/native-shell/native-spaces-routing.test.ts test/native-shell/native-shell-readiness.test.ts test/native-shell/native-browser-shell-lifecycle.test.ts && node --test test/profiles/profile-spaces-electron.test.mjs test/profiles/space-creation-canvas-electron.test.mjs",
-    "test:replay": "tsx --test test/replay/*.test.ts",
     "test:observability": "tsx --tsconfig tsconfig.test.json --test test/observability/*.test.ts && node --test test/observability/*.test.mjs",
     "test:process-env": "tsx --tsconfig tsconfig.test.json --test test/process-env/*.test.ts",
     "test:keybindings": "tsx --tsconfig tsconfig.test.json --test test/keybindings/*.test.ts",

@@ -25,8 +25,6 @@ test('main boot cannot statically import agent, SDK/catalog, Git or browser-impo
     assert(!file.endsWith('/main/features/worktrees/worktree-ipc.ts'), graph.format(chain))
     assert(!file.endsWith('/main/browser-runtime/window-tab-metadata.ts'), graph.format(chain))
     assert(!file.endsWith('/main/lib/pi/pi-runner.ts'), graph.format(chain))
-    assert(!file.endsWith('/main/lib/replay/replay-proxy.ts'), graph.format(chain))
-    assert(!file.endsWith('/main/lib/replay/replay-fingerprint.ts'), graph.format(chain))
     assert(!file.endsWith('/main/lib/codex/codex-bridge-runner.ts'), graph.format(chain))
     assert(!file.endsWith('/browser-harness/rpc/browser-harness-rpc-server.ts'), graph.format(chain))
     assert(!file.endsWith('/browser-harness/rpc/browser-harness-service.ts'), graph.format(chain))

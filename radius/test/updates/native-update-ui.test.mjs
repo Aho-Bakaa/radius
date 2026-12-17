@@ -784,7 +784,6 @@ for (const platform of ['darwin', 'win32']) {
       '@main/lib/browser-shortcuts': {},
       '@main/features/browser-harness/page-session/synthetic-key-log': { recentSyntheticKeys: () => [] },
       '@main/lib/keybindings/keybindings-store': { getEffectiveShortcutEntries: () => [] },
-      '@main/lib/replay/replay-menu': {},
       '@main/lib/chat/chat-history-menu-groups': {},
       '@shared/i18n': i18nModule,
       '@shared/updates/native-update-presentation': presentationModule,

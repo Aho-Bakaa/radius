@@ -130,7 +130,7 @@ function loadApplicationMenuHarness(
 
   evaluate(
     exports,
-    { platform, env: { BROWSER_SHELL_REPLAY_MENU: '1' } },
+    { platform, env: {} },
     (name: string) => {
       if (name === 'electron') {
         return {
@@ -162,11 +162,6 @@ function loadApplicationMenuHarness(
       if (name.endsWith('/synthetic-key-log')) return { recentSyntheticKeys: () => [] }
       if (name.endsWith('/keybindings-store')) {
         return { getEffectiveShortcutEntries: () => shortcutSnapshot }
-      }
-      if (name.endsWith('/replay-menu')) {
-        return {
-          buildReplayMenuItems: () => [{ label: t('contextMenu.replay.statusOff'), enabled: false }],
-        }
       }
       if (name.endsWith('/chat-history-menu-groups')) {
         return { groupChatHistoryEntriesByCreatedDate }
@@ -222,7 +217,7 @@ test('application menu leaves Electron role labels unset in English and includes
   const enMenu = harness.getAppMenu()
   assert.deepEqual(
     enMenu.map((item) => item.label ?? `role:${String(item.role)}`),
-    ['Radius', 'File', 'role:editMenu', 'View', 'History', 'Dev', 'Replay', 'Window', 'Help'],
+    ['Radius', 'File', 'role:editMenu', 'View', 'History', 'Dev', 'Window', 'Help'],
   )
 
   const enAppSubmenu = (enMenu[0].submenu ?? []) as Array<{ role?: string; label?: string }>
@@ -249,7 +244,7 @@ test('application menu leaves Electron role labels unset in English and includes
   const zhMenu = harness.getAppMenu()
   assert.deepEqual(
     zhMenu.map((item) => item.label),
-    ['Radius', '文件', '编辑', '显示', '历史记录', '开发', '回放', '窗口', '帮助'],
+    ['Radius', '文件', '编辑', '显示', '历史记录', '开发', '窗口', '帮助'],
   )
 
   const appSubmenu = (zhMenu[0].submenu ?? []) as Array<{ label?: string }>
@@ -304,10 +299,7 @@ test('application menu leaves Electron role labels unset in English and includes
   assert.ok(seeMore)
   assert.match(seeMore.submenu?.[0]?.label ?? '', /年.*月.*日/)
 
-  const replaySubmenu = (zhMenu[6].submenu ?? []) as Array<{ label?: string }>
-  assert.equal(replaySubmenu[0]?.label, '回放（已关闭）')
-
-  const windowSubmenu = (zhMenu[7].submenu ?? []) as Array<{ label?: string }>
+  const windowSubmenu = (zhMenu[6].submenu ?? []) as Array<{ label?: string }>
   assert.deepEqual(
     windowSubmenu.map((item) => item.label).filter(Boolean),
     ['最小化', '缩放', '上一个窗格或空间', '下一个窗格或空间', '前置全部窗口'],
