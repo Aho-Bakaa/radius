@@ -199,7 +199,7 @@ test('menu catalog covers macOS HIG terminology and source files carry no typeof
     new URL('../../src/main/features/bookmarks/bookmark-overflow-menu.ts', import.meta.url),
     'utf8',
   )
-  assert.doesNotMatch(appMenuSource, /typeof t === 'function'|function tr\(|localizeUpdateButtonLabel/)
+  assert.doesNotMatch(appMenuSource, /typeof t === 'function'|function tr\(|localizeUpdateButtonLabel|getRadiusLocale\(\)\s*===\s*'zh-CN'/)
   assert.doesNotMatch(bookmarkOverflowSource, /typeof t === 'function'|\bconst tr =/)
 })
 
@@ -232,6 +232,11 @@ test('application menu leaves Electron role labels unset in English and includes
     assert.ok(roleEntry, `expected Electron role ${role} in English Edit submenu`)
     assert.equal(roleEntry.label, undefined, `English role ${role} must omit label`)
   }
+
+  const enWindowSubmenu = (enMenu[6].submenu ?? []) as Array<{ role?: string; label?: string }>
+  const enNestedWindowRole = enWindowSubmenu.find((item) => item.role === 'window')
+  assert.ok(enNestedWindowRole, 'expected nested Electron role window in English Window submenu')
+  assert.equal(enNestedWindowRole.label, undefined, 'English nested role window must omit label')
 
   const enDock = harness.getDockMenu()
   assert.deepEqual(
@@ -299,11 +304,12 @@ test('application menu leaves Electron role labels unset in English and includes
   assert.ok(seeMore)
   assert.match(seeMore.submenu?.[0]?.label ?? '', /年.*月.*日/)
 
-  const windowSubmenu = (zhMenu[6].submenu ?? []) as Array<{ label?: string }>
+  const windowSubmenu = (zhMenu[6].submenu ?? []) as Array<{ role?: string; label?: string }>
   assert.deepEqual(
     windowSubmenu.map((item) => item.label).filter(Boolean),
-    ['最小化', '缩放', '上一个窗格或空间', '下一个窗格或空间', '前置全部窗口'],
+    ['最小化', '缩放', '上一个窗格或空间', '下一个窗格或空间', '前置全部窗口', '窗口'],
   )
+  assert.equal(windowSubmenu.find((item) => item.role === 'window')?.label, '窗口')
 
   const zhDock = harness.getDockMenu()
   assert.deepEqual(

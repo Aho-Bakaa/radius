@@ -140,9 +140,10 @@ export const UPDATE_CHANNEL_ROW_ID = 'update-channel'
 // Main owns the channel list and its copy (this module cannot import it).
 // Update events only move the selection; a channel outside the list selects nothing.
 export function withUpdateChannelSelection(row: NativeSettingsInfoRowSnapshot, state: BrowserShellUpdateState): NativeSettingsInfoRowSnapshot {
-  const segmentOptions = row.segmentOptions?.map(option => ({ ...option, selected: option.id === state.requestedChannel }))
-  return { ...row, segmentOptions, enabled: getNativeUpdatePresentation(state).enabled,
-    description: segmentOptions?.find(option => option.selected)?.description ?? '' }
+  const menuOptions = row.menuOptions?.map(option => ({ ...option, selected: option.id === state.requestedChannel }))
+  const selected = menuOptions?.find(option => option.selected)
+  return { ...row, menuOptions, value: selected?.label ?? state.requestedChannel, enabled: getNativeUpdatePresentation(state).enabled,
+    description: selected?.description ?? '' }
 }
 
 // Progress must not rebuild Settings data or launch harness/auth probes.

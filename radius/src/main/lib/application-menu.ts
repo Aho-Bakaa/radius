@@ -84,10 +84,6 @@ const UPDATE_MENU_ITEM_ID = 'radius-update'
 let lastInstalledMenuDeps: ApplicationMenuDeps | null = null
 let menuAcceleratorsSuspended = false
 
-function activeDateLocale(): string {
-  return getRadiusLocale() === 'zh-CN' ? 'zh-CN' : 'en-US'
-}
-
 function formatUpdateMenuLabel(presentation: NativeUpdatePresentation): string {
   return presentation.buttonLabelParams !== undefined
     ? t(presentation.buttonLabelKey, presentation.buttonLabelParams)
@@ -215,12 +211,12 @@ function chatMenuLabel(entry: BrowserShellChatConversationIndexEntry): string {
 }
 
 function dateMenuLabel(timestamp: number): string {
-  return new Date(timestamp).toLocaleDateString(activeDateLocale(), {
+  return new Intl.DateTimeFormat(getRadiusLocale(), {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
     year: 'numeric',
-  })
+  }).format(new Date(timestamp))
 }
 
 function buildChatHistoryMenuItems(
@@ -717,7 +713,7 @@ export function buildApplicationMenuTemplate(
             { type: 'separator' as const },
             roleItem('front', t('appMenu.role.bringAllToFront'), localizeRoleLabels),
             { type: 'separator' as const },
-            { role: 'window' as const },
+            roleItem('window', t('appMenu.window'), localizeRoleLabels),
           ]
         : [
             // Non-Mac: do not let Electron bind Cmd/Ctrl+W to "Close

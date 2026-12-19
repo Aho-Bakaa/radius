@@ -11,6 +11,7 @@ import {
   isLocalePreference,
   isSupportedLocale,
   LOCALE_PREFERENCES,
+  matchSupportedLocale,
   normalizeLocalePreference,
   resolveRadiusLocale,
   SUPPORTED_LOCALES,
@@ -37,6 +38,7 @@ export {
   isLocalePreference,
   isSupportedLocale,
   LOCALE_PREFERENCES,
+  matchSupportedLocale,
   normalizeLocalePreference,
   resolveRadiusLocale,
   SUPPORTED_LOCALES,
@@ -116,7 +118,7 @@ export function syncRadiusLanguage(
 
 export function getRadiusLocale(): SupportedLocale {
   ensureInitialized(DEFAULT_LOCALE)
-  return i18n.language === 'zh-CN' ? 'zh-CN' : 'en'
+  return isSupportedLocale(i18n.language) ? i18n.language : DEFAULT_LOCALE
 }
 
 export const t: typeof i18n.t = i18n.t.bind(i18n)

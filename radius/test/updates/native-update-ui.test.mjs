@@ -180,7 +180,7 @@ function settingsSnapshot() {
       about: { id: 'about', rows: [{ id: 'app-version', value: initialState.currentVersion }] },
       general: { id: 'general', rows: [
         presentationModule.generalSettingsUpdateRow(initialState),
-        { id: 'update-channel', segmentOptions: ['stable', 'nightly', 'wrecking-ball'].map(id => ({ id, label: id, description: `${id} builds`,
+        { id: 'update-channel', menuOptions: ['stable', 'nightly', 'wrecking-ball'].map(id => ({ id, label: id, description: `${id} builds`,
           selected: id === 'stable', actionPayload: { type: 'set-update-channel', channel: id } })) },
       ] },
     },
@@ -194,17 +194,17 @@ test('native update refresh patches only update rows and preserves channel selec
   assert.equal(updated.metadata, original.metadata)
   assert.equal(updated.panes.about, original.panes.about, 'update progress leaves diagnostics untouched')
   const channel = updated.panes.general.rows[1]
-  assert.deepEqual(channel.segmentOptions.map(option => option.selected), [false, true, false])
+  assert.deepEqual(channel.menuOptions.map(option => option.selected), [false, true, false])
   assert.equal(channel.description, 'nightly builds')
   assert.equal(channel.enabled, false)
-  assert.deepEqual(channel.segmentOptions.map(option => option.actionPayload), original.panes.general.rows[1].segmentOptions.map(option => option.actionPayload),
-    'segments keep their own channel; only the selection moves')
-  assert.equal(original.panes.general.rows[1].segmentOptions[0].selected, true, 'do not mutate the prior snapshot')
+  assert.deepEqual(channel.menuOptions.map(option => option.actionPayload), original.panes.general.rows[1].menuOptions.map(option => option.actionPayload),
+    'menu options keep their own channel; only the selection moves')
+  assert.equal(original.panes.general.rows[1].menuOptions[0].selected, true, 'do not mutate the prior snapshot')
   const wreckingBall = presentationModule.withNativeSettingsUpdateState(original, state({ channel: 'wrecking-ball', requestedChannel: 'wrecking-ball' })).panes.general.rows[1]
-  assert.deepEqual(wreckingBall.segmentOptions.map(option => option.selected), [false, false, true])
+  assert.deepEqual(wreckingBall.menuOptions.map(option => option.selected), [false, false, true])
   assert.equal(wreckingBall.enabled, true)
   const unlisted = presentationModule.withNativeSettingsUpdateState(original, state({ channel: 'internal', requestedChannel: 'internal' })).panes.general.rows[1]
-  assert.deepEqual(unlisted.segmentOptions.map(option => option.selected), [false, false, false])
+  assert.deepEqual(unlisted.menuOptions.map(option => option.selected), [false, false, false])
   assert.equal(unlisted.description, '')
   assert.equal(updated.panes.general.rows[0].buttonLabel, 'Downloading Update 37%…')
   assert.equal(updated.panes.general.rows[0].buttonEnabled, false)

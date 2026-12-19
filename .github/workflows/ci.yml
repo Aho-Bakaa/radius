@@ -2,9 +2,14 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, stable, wrecking-ball]
+    branches: [main, stable, wrecking-ball, ade]
   push:
-    branches: [main, stable, wrecking-ball]
+    branches: [main, stable, wrecking-ball, ade]
+  # The main-branch merge queue runs CI on main plus the queued pull requests
+  # before it merges them. The turnstile job runs only for pull_request, so a
+  # queue run skips test selection and runs every job on its default runner.
+  merge_group:
+    types: [checks_requested]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -230,6 +235,8 @@ jobs:
   turnstile:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    env:
+      TURNSTILE_GATE_DEADLINE_S: "150"
     if: github.event_name == 'pull_request'
     permissions:
       id-token: write

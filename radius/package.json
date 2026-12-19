@@ -1,7 +1,7 @@
 {
   "name": "radiusbrowser",
   "productName": "Radius",
-  "version": "0.1.110-nightly.16",
+  "version": "0.1.111-nightly.1",
   "private": true,
   "packageManager": "pnpm@10.24.0",
   "type": "module",
@@ -47,7 +47,8 @@
     "snapshot:codex-protocol": "node ./scripts/snapshot-codex-protocol.mjs",
     "check:codex-protocol": "node ./scripts/snapshot-codex-protocol.mjs --check",
     "stage:claude-code-runtime": "node ./scripts/stage-claude-code-runtime.mjs",
-    "test:antigravity": "tsx --tsconfig tsconfig.test.json --test test/antigravity/*.test.ts test/agent-runtime/runtime-provisioner.test.ts",
+    "test:acp": "tsx --tsconfig tsconfig.test.json --test test/acp/*.test.ts",
+    "test:antigravity": "tsx --tsconfig tsconfig.test.json --test test/antigravity/*.test.ts test/acp/*.test.ts test/agent-runtime/runtime-provisioner.test.ts",
     "test:claude-code-bridge": "tsx --tsconfig tsconfig.test.json --test test/claude-code-bridge/*.test.ts",
     "sync:lobehub-icons": "node ./scripts/sync-lobehub-icons.mjs",
     "lint": "pnpm lint:eslint && pnpm lint:native && pnpm lint:release-packaging",

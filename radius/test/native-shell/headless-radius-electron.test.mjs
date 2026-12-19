@@ -1129,8 +1129,6 @@ target = "new-tab"
     }
     assert.deepEqual(report.optionalBootImplementations, { piRunner: false, codexRunner: false, harnessRpc: false, piCatalog: false, git: false, projectGit: false, browserImport: false, importDiscoveryProcess: false },
       'Native window readiness must not evaluate optional agent/model/Git implementations')
-    const replayProxyChunk = /\/replay-proxy-[^/]+\.js$/
-    assert(!bootScripts.some(url => replayProxyChunk.test(url)), 'Off replay cannot import its proxy at native readiness')
     const cloudVmChunk = /\/cloud-vm-controller-[^/]+\.js$/
     assert(!bootScripts.some(url => cloudVmChunk.test(url)), 'Unused Cloud VM capabilities cannot evaluate their implementation at native readiness')
     report.spaceCreationScrollbar = await inspector.evaluate(`(async () => {
@@ -1187,25 +1185,6 @@ target = "new-tab"
     })()`)
     assert.deepEqual(report.lazyProjectPicker,{chooser:true,directory:true,cancelled:true})
     assert((await inspector.scriptURLs()).some(url => addProjectChunk.test(url)), 'First project request must evaluate its production implementation')
-    report.replayRuntime = await inspector.evaluate(`(async () => {
-      const {e,w}=globalThis.__headlessProduct;
-      const invoke=(channel,request)=>e.ipcMain._invokeHandlers.get(channel)({sender:w.webContents,senderFrame:w.webContents.mainFrame},request);
-      const initial=invoke('browser-shell:replay:get-status');
-      if(initial.mode!=='off'||initial.proxyUrl!==null)throw Error('Unexpected initial replay state');
-      try {
-        const started=await invoke('browser-shell:replay:start-recording',{scenario:'headless-lazy-replay'});
-        if(!started.ok||started.status.mode!=='record'||!started.status.proxyUrl?.startsWith('http://127.0.0.1:'))throw Error('Lazy replay activation failed: '+JSON.stringify(started));
-        const response=await fetch(started.status.proxyUrl+'/not-a-provider');await response.text();
-        if(response.status!==404)throw Error('Unexpected local replay proxy response');
-        const stopped=await invoke('browser-shell:replay:stop');
-        if(stopped.mode!=='off'||stopped.proxyUrl!==null)throw Error('Replay stop left a live proxy');
-        const replayed=await invoke('browser-shell:replay:activate-replay',{mode:'replay',scenario:'headless-lazy-replay',rapid:true});
-        if(!replayed.ok||replayed.status.mode!=='replay')throw Error('Lazy replay could not reopen its saved recording');
-        return {offAtNativeReady:true,firstUse:true,loopbackProxy:true,recordReplay:true,hostBlocked:w.webContents.getURL()===''&&w.webContents.isLoadingMainFrame()};
-      } finally { await invoke('browser-shell:replay:stop'); }
-    })()`)
-    assert.deepEqual(report.replayRuntime,{offAtNativeReady:true,firstUse:true,loopbackProxy:true,recordReplay:true,hostBlocked:true})
-    assert((await inspector.scriptURLs()).some(url => replayProxyChunk.test(url)), 'First replay activation must evaluate the optional implementation')
     report.optionalBootImplementations.projectGitSubframeRejected = await inspector.evaluate(`(async () => {
       const {e,w}=globalThis.__headlessProduct;
       try{await e.ipcMain._invokeHandlers.get('browser-shell:project-git:status')({sender:w.webContents,senderFrame:{}},

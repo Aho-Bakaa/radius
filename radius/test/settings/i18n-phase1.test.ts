@@ -25,6 +25,7 @@ import {
   isLocalePreference,
   isSupportedLocale,
   LOCALE_PREFERENCES,
+  matchSupportedLocale,
   normalizeLocalePreference,
   resolveRadiusLocale,
   syncRadiusLanguage,
@@ -92,6 +93,7 @@ test('resolveRadiusLocale resolves Simplified Chinese system locales to zh-CN an
   assert.equal(resolveRadiusLocale('system', 'zh-Hans'), 'zh-CN')
   assert.equal(resolveRadiusLocale('system', 'zh-Hans-CN'), 'zh-CN')
   assert.equal(resolveRadiusLocale('system', 'zh-Hans-HK'), 'zh-CN')
+  assert.equal(resolveRadiusLocale('system', 'zh_CN.UTF-8'), 'zh-CN')
   assert.equal(resolveRadiusLocale('system', 'zh-TW'), 'en')
   assert.equal(resolveRadiusLocale('system', 'zh_TW'), 'en')
   assert.equal(resolveRadiusLocale('system', 'zh-HK'), 'en')
@@ -104,6 +106,16 @@ test('resolveRadiusLocale resolves Simplified Chinese system locales to zh-CN an
   assert.equal(resolveRadiusLocale('system', ''), 'en')
   assert.equal(resolveRadiusLocale('system', undefined), 'en')
   assert.equal(resolveRadiusLocale(undefined, 'zh-CN'), 'en')
+
+  // Generic Intl.Locale.maximize() matcher scales to additional languages without per-locale branches.
+  assert.equal(matchSupportedLocale('ja-JP', ['en', 'zh-CN', 'ja']), 'ja')
+  assert.equal(matchSupportedLocale('zh-HK', ['en', 'zh-CN']), undefined)
+  assert.equal(matchSupportedLocale('zh-HK', ['en', 'zh-CN', 'zh-TW']), 'zh-TW')
+  assert.equal(matchSupportedLocale('zh-SG', ['en', 'zh-CN', 'zh-TW']), 'zh-CN')
+  assert.equal(matchSupportedLocale('fr-CA', ['en', 'fr-FR', 'fr-CA']), 'fr-CA')
+  assert.equal(matchSupportedLocale('fr-BE', ['en', 'fr-FR']), 'fr-FR')
+  assert.equal(matchSupportedLocale('C', ['en', 'zh-CN']), undefined)
+  assert.equal(matchSupportedLocale('not_a_valid_locale_123456789', ['en', 'zh-CN']), undefined)
 })
 
 test('missing or empty zh-CN keys fall back silently to English without throwing', () => {
